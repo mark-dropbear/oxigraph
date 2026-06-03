@@ -9,3 +9,4 @@ crate-type = ["staticlib", "cdylib"]
 
 [dependencies]
 oxigraph = { path = "../../lib/oxigraph" }
+serde_json = { workspace = true }

@@ -1809,6 +1809,7 @@ name = "oxigraph_dart_ffi"
 version = "0.1.0"
 dependencies = [
  "oxigraph",
+ "serde_json",
 ]
 
 [[package]]

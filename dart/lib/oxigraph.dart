@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 import 'package:file/file.dart';
@@ -40,6 +41,13 @@ external int _storeRemove(
 
 @Native<Pointer<Void> Function(Pointer<Utf8>)>(symbol: 'oxigraph_store_open')
 external Pointer<Void> _storeOpen(Pointer<Utf8> path);
+
+@Native<Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>)>(
+    symbol: 'oxigraph_store_query')
+external Pointer<Utf8> _storeQuery(Pointer<Void> store, Pointer<Utf8> query);
+
+@Native<Void Function(Pointer<Utf8>)>(symbol: 'oxigraph_free_string')
+external void _freeString(Pointer<Utf8> ptr);
 
 @Native<Uint64 Function(Pointer<Void>)>(symbol: 'oxigraph_store_len')
 external int _storeLen(Pointer<Void> store);
@@ -122,6 +130,32 @@ class Store {
       if (res != 0) {
         throw ArgumentError(
             'Failed to remove triple (error code $res). Ensure subject and predicate are valid URIs.');
+      }
+    });
+  }
+
+  /// Evaluates a SPARQL 1.1 query.
+  ///
+  /// Returns a map representing the query results:
+  /// - `type`: Either `'solutions'` (for SELECT), `'boolean'` (for ASK), or `'graph'` (for CONSTRUCT/DESCRIBE).
+  /// - `result`: A JSON string of solutions or boolean value, or a string serialized in N-Triples for graphs.
+  Map<String, dynamic> query(String query) {
+    if (_ptr.address == 0) throw StateError('Store is closed');
+    return using((Arena arena) {
+      final queryPtr = query.toNativeUtf8(allocator: arena);
+      final resPtr = _storeQuery(_ptr, queryPtr);
+      if (resPtr.address == 0) {
+        throw StateError('Query execution failed to return a result.');
+      }
+      try {
+        final resStr = resPtr.toDartString();
+        final decoded = jsonDecode(resStr) as Map<String, dynamic>;
+        if (decoded['type'] == 'error') {
+          throw StateError(decoded['message'] as String);
+        }
+        return decoded;
+      } finally {
+        _freeString(resPtr);
       }
     });
   }

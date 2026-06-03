@@ -115,5 +115,42 @@ void main() {
       );
       store1.close();
     });
+
+    test('SPARQL SELECT query retrieves solutions', () {
+      store.insert('http://example.com/s1', 'http://example.com/p1', 'http://example.com/o1');
+      store.insert('http://example.com/s2', 'http://example.com/p2', 'http://example.com/o2');
+
+      final qResult = store.query('SELECT ?s WHERE { ?s <http://example.com/p1> ?o }');
+      expect(qResult['type'], 'solutions');
+      expect(qResult['result'], contains('http://example.com/s1'));
+      expect(qResult['result'], isNot(contains('http://example.com/s2')));
+    });
+
+    test('SPARQL ASK query returns boolean', () {
+      store.insert('http://example.com/s1', 'http://example.com/p1', 'http://example.com/o1');
+
+      final askTrue = store.query('ASK { ?s <http://example.com/p1> ?o }');
+      expect(askTrue['type'], 'boolean');
+      expect(askTrue['result'], contains('"boolean":true'));
+
+      final askFalse = store.query('ASK { ?s <http://example.com/p2> ?o }');
+      expect(askFalse['type'], 'boolean');
+      expect(askFalse['result'], contains('"boolean":false'));
+    });
+
+    test('SPARQL CONSTRUCT query returns graph', () {
+      store.insert('http://example.com/s1', 'http://example.com/p1', 'http://example.com/o1');
+
+      final constructResult = store.query('CONSTRUCT WHERE { ?s ?p ?o }');
+      expect(constructResult['type'], 'graph');
+      expect(constructResult['result'], contains('<http://example.com/s1>'));
+    });
+
+    test('SPARQL query syntax error throws StateError', () {
+      expect(
+        () => store.query('INVALID QUERY'),
+        throwsStateError,
+      );
+    });
   });
 }
