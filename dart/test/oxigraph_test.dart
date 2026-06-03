@@ -179,5 +179,67 @@ void main() {
         throwsStateError,
       );
     });
+
+    test('Read-only on-disk store works as expected', () {
+      final fs = const LocalFileSystem();
+      final tempDir = fs.systemTempDirectory.createTempSync('oxigraph_readonly_test_');
+      try {
+        // 1. Create a store, write data, and close it
+        final initStore = Store(tempDir);
+        initStore.insert(
+          'http://example.com/s',
+          'http://example.com/p',
+          'http://example.com/o',
+        );
+        expect(initStore.length, 1);
+        initStore.close();
+
+        // 2. Open it in read-only mode
+        final roStore = Store.readOnly(tempDir);
+        expect(roStore.readOnly, isTrue);
+        expect(roStore.length, 1);
+        expect(
+          roStore.contains(
+            'http://example.com/s',
+            'http://example.com/p',
+            'http://example.com/o',
+          ),
+          isTrue,
+        );
+
+        // 3. Verify that querying works
+        final selectRes = roStore.query('SELECT ?s WHERE { ?s ?p ?o }');
+        expect(selectRes['type'], 'solutions');
+        expect(selectRes['result'], contains('http://example.com/s'));
+
+        // 4. Verify that mutating throws StateError
+        expect(
+          () => roStore.insert('http://example.com/s2', 'http://example.com/p2', 'http://example.com/o2'),
+          throwsStateError,
+        );
+        expect(
+          () => roStore.remove('http://example.com/s', 'http://example.com/p', 'http://example.com/o'),
+          throwsStateError,
+        );
+        expect(
+          () => roStore.update('INSERT DATA { <http://example.com/s2> <http://example.com/p2> <http://example.com/o2> }'),
+          throwsStateError,
+        );
+
+        roStore.close();
+      } finally {
+        tempDir.deleteSync(recursive: true);
+      }
+    });
+
+    test('Read-only store constructor validation', () {
+      // Trying to open read-only on virtual filesystem throws ArgumentError
+      final memFs = MemoryFileSystem();
+      final tempDir = memFs.directory('/db');
+      expect(
+        () => Store.readOnly(tempDir),
+        throwsArgumentError,
+      );
+    });
   });
 }

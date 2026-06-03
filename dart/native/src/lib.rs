@@ -193,6 +193,22 @@ pub unsafe extern "C" fn oxigraph_store_open(path: *const c_char) -> *mut Store 
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn oxigraph_store_open_read_only(path: *const c_char) -> *mut Store {
+    if path.is_null() {
+        return std::ptr::null_mut();
+    }
+    let path_str = match unsafe { CStr::from_ptr(path) }.to_str() {
+        Ok(s) => s,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    if let Ok(store) = Store::open_read_only(path_str) {
+        Box::into_raw(Box::new(store))
+    } else {
+        std::ptr::null_mut()
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_query(
     store: *mut Store,
     query_uri: *const c_char,

@@ -42,6 +42,9 @@ external int _storeRemove(
 @Native<Pointer<Void> Function(Pointer<Utf8>)>(symbol: 'oxigraph_store_open')
 external Pointer<Void> _storeOpen(Pointer<Utf8> path);
 
+@Native<Pointer<Void> Function(Pointer<Utf8>)>(symbol: 'oxigraph_store_open_read_only')
+external Pointer<Void> _storeOpenReadOnly(Pointer<Utf8> path);
+
 @Native<Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>)>(
     symbol: 'oxigraph_store_query')
 external Pointer<Utf8> _storeQuery(Pointer<Void> store, Pointer<Utf8> query);
@@ -60,36 +63,67 @@ external int _storeLen(Pointer<Void> store);
 class Store {
   Pointer<Void> _ptr;
 
+  /// Whether the store is read-only.
+  final bool readOnly;
+
+  Store._internal(this._ptr, {required this.readOnly});
+
   /// Creates a new Oxigraph Store.
   ///
   /// If [directory] is provided and it represents a local file system, the database is persisted on disk.
   /// Otherwise, a temporary in-memory database is created.
-  Store([Directory? directory]) : _ptr = nullptr {
+  factory Store([Directory? directory]) {
+    Pointer<Void> ptr = nullptr;
     String? localPath;
     if (directory != null) {
       if (directory.fileSystem is LocalFileSystem) {
         localPath = directory.path;
       } else {
         // Fall back to in-memory store for virtual filesystems (e.g. MemoryFileSystem)
-        _ptr = _storeNew();
+        ptr = _storeNew();
       }
     }
 
-    if (_ptr == nullptr && localPath != null) {
+    if (ptr == nullptr && localPath != null) {
       final absolutePath = p.absolute(localPath);
       final pathPtr = absolutePath.toNativeUtf8();
       try {
-        _ptr = _storeOpen(pathPtr);
+        ptr = _storeOpen(pathPtr);
       } finally {
         malloc.free(pathPtr);
       }
-    } else if (_ptr == nullptr) {
-      _ptr = _storeNew();
+    } else if (ptr == nullptr) {
+      ptr = _storeNew();
     }
 
-    if (_ptr.address == 0) {
+    if (ptr.address == 0) {
       throw StateError('Failed to create/open Oxigraph store');
     }
+
+    return Store._internal(ptr, readOnly: false);
+  }
+
+  /// Opens an existing Oxigraph Store in read-only mode from disk.
+  ///
+  /// [directory] must represent a directory on a local file system.
+  factory Store.readOnly(Directory directory) {
+    if (directory.fileSystem is! LocalFileSystem) {
+      throw ArgumentError('Read-only stores are not supported on virtual filesystems.');
+    }
+    final absolutePath = p.absolute(directory.path);
+    final pathPtr = absolutePath.toNativeUtf8();
+    Pointer<Void> ptr;
+    try {
+      ptr = _storeOpenReadOnly(pathPtr);
+    } finally {
+      malloc.free(pathPtr);
+    }
+
+    if (ptr.address == 0) {
+      throw StateError('Failed to open Oxigraph store in read-only mode');
+    }
+
+    return Store._internal(ptr, readOnly: true);
   }
 
   /// Inserts a quad/triple into the default graph.
@@ -97,6 +131,7 @@ class Store {
   /// Object [o] can be a valid NamedNode URI or a literal string.
   void insert(String s, String p, String o) {
     if (_ptr.address == 0) throw StateError('Store is closed');
+    if (readOnly) throw StateError('Cannot modify a read-only store');
     using((Arena arena) {
       final sPtr = s.toNativeUtf8(allocator: arena);
       final pPtr = p.toNativeUtf8(allocator: arena);
@@ -126,6 +161,7 @@ class Store {
   /// Object [o] can be a valid NamedNode URI or a literal string.
   void remove(String s, String p, String o) {
     if (_ptr.address == 0) throw StateError('Store is closed');
+    if (readOnly) throw StateError('Cannot modify a read-only store');
     using((Arena arena) {
       final sPtr = s.toNativeUtf8(allocator: arena);
       final pPtr = p.toNativeUtf8(allocator: arena);
@@ -169,6 +205,7 @@ class Store {
   /// Throws a [StateError] if the update is invalid or fails to execute.
   void update(String update) {
     if (_ptr.address == 0) throw StateError('Store is closed');
+    if (readOnly) throw StateError('Cannot modify a read-only store');
     using((Arena arena) {
       final updatePtr = update.toNativeUtf8(allocator: arena);
       final resPtr = _storeUpdate(_ptr, updatePtr);
