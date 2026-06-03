@@ -85,36 +85,28 @@ class Store {
   /// Object [o] can be a valid NamedNode URI or a literal string.
   void insert(String s, String p, String o) {
     if (_ptr.address == 0) throw StateError('Store is closed');
-    final sPtr = s.toNativeUtf8();
-    final pPtr = p.toNativeUtf8();
-    final oPtr = o.toNativeUtf8();
-    try {
+    using((Arena arena) {
+      final sPtr = s.toNativeUtf8(allocator: arena);
+      final pPtr = p.toNativeUtf8(allocator: arena);
+      final oPtr = o.toNativeUtf8(allocator: arena);
       final res = _storeInsert(_ptr, sPtr, pPtr, oPtr);
       if (res != 0) {
         throw ArgumentError(
             'Failed to insert triple (error code $res). Ensure subject and predicate are valid URIs.');
       }
-    } finally {
-      malloc.free(sPtr);
-      malloc.free(pPtr);
-      malloc.free(oPtr);
-    }
+    });
   }
 
   /// Checks if the store contains a matching triple/quad.
   bool contains(String s, String p, String o) {
     if (_ptr.address == 0) throw StateError('Store is closed');
-    final sPtr = s.toNativeUtf8();
-    final pPtr = p.toNativeUtf8();
-    final oPtr = o.toNativeUtf8();
-    try {
+    return using((Arena arena) {
+      final sPtr = s.toNativeUtf8(allocator: arena);
+      final pPtr = p.toNativeUtf8(allocator: arena);
+      final oPtr = o.toNativeUtf8(allocator: arena);
       final res = _storeContains(_ptr, sPtr, pPtr, oPtr);
       return res == 1;
-    } finally {
-      malloc.free(sPtr);
-      malloc.free(pPtr);
-      malloc.free(oPtr);
-    }
+    });
   }
 
   /// Removes a quad/triple from the default graph.
@@ -122,20 +114,16 @@ class Store {
   /// Object [o] can be a valid NamedNode URI or a literal string.
   void remove(String s, String p, String o) {
     if (_ptr.address == 0) throw StateError('Store is closed');
-    final sPtr = s.toNativeUtf8();
-    final pPtr = p.toNativeUtf8();
-    final oPtr = o.toNativeUtf8();
-    try {
+    using((Arena arena) {
+      final sPtr = s.toNativeUtf8(allocator: arena);
+      final pPtr = p.toNativeUtf8(allocator: arena);
+      final oPtr = o.toNativeUtf8(allocator: arena);
       final res = _storeRemove(_ptr, sPtr, pPtr, oPtr);
       if (res != 0) {
         throw ArgumentError(
             'Failed to remove triple (error code $res). Ensure subject and predicate are valid URIs.');
       }
-    } finally {
-      malloc.free(sPtr);
-      malloc.free(pPtr);
-      malloc.free(oPtr);
-    }
+    });
   }
 
   /// Returns the number of quads/triples in the store.
