@@ -183,35 +183,36 @@ void main() {
       store.insert(const NamedNode('http://example.com/s2'), const NamedNode('http://example.com/p2'), const NamedNode('http://example.com/o2'));
 
       final qResult = store.query('SELECT ?s WHERE { ?s <http://example.com/p1> ?o }');
-      expect(qResult['type'], 'solutions');
-      expect(qResult['result'], contains('http://example.com/s1'));
-      expect(qResult['result'], isNot(contains('http://example.com/s2')));
+      expect(qResult, isA<SolutionsResult>());
+      final solutions = qResult as SolutionsResult;
+      expect(solutions.bindings.map((b) => b['s']!.value), contains('http://example.com/s1'));
+      expect(solutions.bindings.map((b) => b['s']!.value), isNot(contains('http://example.com/s2')));
     });
 
     test('SPARQL ASK query returns boolean', () {
       store.insert(const NamedNode('http://example.com/s1'), const NamedNode('http://example.com/p1'), const NamedNode('http://example.com/o1'));
 
       final askTrue = store.query('ASK { ?s <http://example.com/p1> ?o }');
-      expect(askTrue['type'], 'boolean');
-      expect(askTrue['result'], contains('"boolean":true'));
+      expect(askTrue, isA<BooleanResult>());
+      expect((askTrue as BooleanResult).value, isTrue);
 
       final askFalse = store.query('ASK { ?s <http://example.com/p2> ?o }');
-      expect(askFalse['type'], 'boolean');
-      expect(askFalse['result'], contains('"boolean":false'));
+      expect(askFalse, isA<BooleanResult>());
+      expect((askFalse as BooleanResult).value, isFalse);
     });
 
     test('SPARQL CONSTRUCT query returns graph', () {
       store.insert(const NamedNode('http://example.com/s1'), const NamedNode('http://example.com/p1'), const NamedNode('http://example.com/o1'));
 
       final constructResult = store.query('CONSTRUCT WHERE { ?s ?p ?o }');
-      expect(constructResult['type'], 'graph');
-      expect(constructResult['result'], contains('<http://example.com/s1>'));
+      expect(constructResult, isA<GraphResult>());
+      expect((constructResult as GraphResult).quads.map((q) => q.subject.value), contains('http://example.com/s1'));
     });
 
-    test('SPARQL query syntax error throws StateError', () {
+    test('SPARQL query syntax error throws SparqlSyntaxException', () {
       expect(
         () => store.query('INVALID QUERY'),
-        throwsStateError,
+        throwsA(isA<SparqlSyntaxException>()),
       );
     });
 
@@ -233,10 +234,10 @@ void main() {
       expect(store.length, 0);
     });
 
-    test('SPARQL update syntax error throws StateError', () {
+    test('SPARQL update syntax error throws SparqlSyntaxException', () {
       expect(
         () => store.update('INVALID UPDATE'),
-        throwsStateError,
+        throwsA(isA<SparqlSyntaxException>()),
       );
     });
 
@@ -265,21 +266,20 @@ void main() {
           isTrue,
         );
 
-        final selectRes = roStore.query('SELECT ?s WHERE { ?s ?p ?o }');
-        expect(selectRes['type'], 'solutions');
-        expect(selectRes['result'], contains('http://example.com/s'));
+        final selectRes = roStore.query('SELECT ?s WHERE { ?s ?p ?o }') as SolutionsResult;
+        expect(selectRes.bindings.map((b) => b['s']!.value), contains('http://example.com/s'));
 
         expect(
           () => roStore.insert(const NamedNode('http://example.com/s2'), const NamedNode('http://example.com/p2'), const NamedNode('http://example.com/o2')),
-          throwsStateError,
+          throwsA(isA<StoreReadOnlyException>()),
         );
         expect(
           () => roStore.remove(const NamedNode('http://example.com/s'), const NamedNode('http://example.com/p'), const NamedNode('http://example.com/o')),
-          throwsStateError,
+          throwsA(isA<StoreReadOnlyException>()),
         );
         expect(
           () => roStore.update('INSERT DATA { <http://example.com/s2> <http://example.com/p2> <http://example.com/o2> }'),
-          throwsStateError,
+          throwsA(isA<StoreReadOnlyException>()),
         );
 
         roStore.close();
@@ -342,15 +342,15 @@ void main() {
       }
     });
 
-    test('loading malformed RDF throws StateError', () {
+    test('loading malformed RDF throws RdfParseException', () {
       expect(
         () => store.loadString('INVALID RDF DATA', format: RdfFormat.turtle),
-        throwsStateError,
+        throwsA(isA<RdfParseException>()),
       );
 
       expect(
         () => store.loadFile('/nonexistent/file/path.nt', format: RdfFormat.nTriples),
-        throwsStateError,
+        throwsA(isA<RdfParseException>()),
       );
     });
 
@@ -391,9 +391,9 @@ void main() {
       store.insert(s, p, oTriple);
 
       final qResult = store.query('SELECT ?o WHERE { <http://example.com/s> <http://example.com/p> ?o }');
-      expect(qResult['type'], 'solutions');
-      expect(qResult['result'], contains('"type":"triple"'));
-      expect(qResult['result'], contains('"subject":{"type":"uri","value":"http://example.com/alice"}'));
+      expect(qResult, isA<SolutionsResult>());
+      final solutions = qResult as SolutionsResult;
+      expect(solutions.bindings.first['o'], equals(oTriple));
     });
 
     test('loadString and dump RDF 1.2 triple terms in Turtle and N-Triples', () {
@@ -516,7 +516,8 @@ void main() {
           PREFIX : <http://www.example.org/>
           ASK { :alice :claims << :bob :age 23 >> }
         ''');
-        expect(askReified['result'], contains('"boolean":true'));
+        expect(askReified, isA<BooleanResult>());
+        expect((askReified as BooleanResult).value, isTrue);
 
         // The default graph must NOT contain the asserted triple :bob :age 23
         expect(store.contains(bob, age, literal23), isFalse);
@@ -553,7 +554,8 @@ void main() {
           PREFIX : <http://www.example.org/>
           ASK { :alice :claims << :bob :age 23 >> }
         ''');
-        expect(askReified2['result'], contains('"boolean":true'));
+        expect(askReified2, isA<BooleanResult>());
+        expect((askReified2 as BooleanResult).value, isTrue);
         expect(store.contains(bob, age, literal23), isTrue);
       });
 
@@ -680,7 +682,8 @@ void main() {
           PREFIX : <http://www.example.org/>
           ASK { :alice :claims << :bob :age 23 >> }
         ''');
-        expect(askReified['result'], contains('"boolean":true'));
+        expect(askReified, isA<BooleanResult>());
+        expect((askReified as BooleanResult).value, isTrue);
       });
 
     });

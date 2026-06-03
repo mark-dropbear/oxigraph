@@ -45,8 +45,17 @@ void main() {
   ''');
 
   print('Query Result:');
-  print('Type: ${queryResult['type']}');
-  print('Solutions JSON: ${queryResult['result']}\n');
+  if (queryResult is SolutionsResult) {
+    print('Variables: ${queryResult.variables}');
+    for (var i = 0; i < queryResult.bindings.length; i++) {
+      final binding = queryResult.bindings[i];
+      print('Solution #$i:');
+      for (final entry in binding.entries) {
+        print('  ?${entry.key} = ${entry.value}');
+      }
+    }
+  }
+  print('');
 
   // 7. Load external RDF data in Turtle format
   print('Loading RDF Turtle data into store...');

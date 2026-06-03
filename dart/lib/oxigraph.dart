@@ -1,12 +1,18 @@
 import 'dart:convert';
 import 'dart:ffi';
+
 import 'package:ffi/ffi.dart';
 import 'package:file/file.dart';
 import 'package:file/local.dart';
 import 'package:path/path.dart' as p;
-import 'src/model.dart';
 
+import 'src/exception.dart';
+import 'src/model.dart';
+import 'src/query_result.dart';
+
+export 'src/exception.dart';
 export 'src/model.dart';
+export 'src/query_result.dart';
 
 /// Supported RDF serialization and dataset formats.
 enum RdfFormat {
@@ -249,8 +255,8 @@ class Store {
     Term object, [
     GraphName graphName = const DefaultGraph(),
   ]) {
-    if (_ptr.address == 0) throw StateError('Store is closed');
-    if (readOnly) throw StateError('Cannot modify a read-only store');
+    if (_ptr.address == 0) throw const StoreClosedException();
+    if (readOnly) throw const StoreReadOnlyException();
     using((Arena arena) {
       final sq = _serializeQuad(subject, predicate, object, graphName, arena);
       final res = _storeInsert(
@@ -278,7 +284,7 @@ class Store {
     Term object, [
     GraphName graphName = const DefaultGraph(),
   ]) {
-    if (_ptr.address == 0) throw StateError('Store is closed');
+    if (_ptr.address == 0) throw const StoreClosedException();
     return using((Arena arena) {
       final sq = _serializeQuad(subject, predicate, object, graphName, arena);
       final res = _storeContains(
@@ -309,8 +315,8 @@ class Store {
     Term object, [
     GraphName graphName = const DefaultGraph(),
   ]) {
-    if (_ptr.address == 0) throw StateError('Store is closed');
-    if (readOnly) throw StateError('Cannot modify a read-only store');
+    if (_ptr.address == 0) throw const StoreClosedException();
+    if (readOnly) throw const StoreReadOnlyException();
     using((Arena arena) {
       final sq = _serializeQuad(subject, predicate, object, graphName, arena);
       final res = _storeRemove(
@@ -340,49 +346,60 @@ class Store {
   /// Convenience wrapper to check if a [Quad] exists in the store.
   bool containsQuad(Quad quad) => contains(quad.subject, quad.predicate, quad.object, quad.graphName);
 
-  /// Evaluates a SPARQL 1.1 query.
+  /// Evaluates a SPARQL 1.1/1.2 query.
   ///
-  /// Returns a map representing the query results:
-  /// - `type`: Either `'solutions'` (for SELECT), `'boolean'` (for ASK), or `'graph'` (for CONSTRUCT/DESCRIBE).
-  /// - `result`: A JSON string of solutions or boolean value, or a string serialized in N-Triples for graphs.
-  Map<String, dynamic> query(String query) {
-    if (_ptr.address == 0) throw StateError('Store is closed');
+  /// Throws [StoreClosedException] if the store is closed.
+  /// Throws [SparqlSyntaxException] or [SparqlEvaluationException] if the query is invalid or fails to execute.
+  QueryResult query(String query) {
+    if (_ptr.address == 0) throw const StoreClosedException();
     return using((Arena arena) {
       final queryPtr = query.toNativeUtf8(allocator: arena);
       final resPtr = _storeQuery(_ptr, queryPtr);
       if (resPtr.address == 0) {
-        throw StateError('Query execution failed to return a result.');
+        throw const SparqlEvaluationException('Query execution failed to return a result.');
       }
       try {
         final resStr = resPtr.toDartString();
         final decoded = jsonDecode(resStr) as Map<String, dynamic>;
         if (decoded['type'] == 'error') {
-          throw StateError(decoded['message'] as String);
+          final msg = decoded['message'] as String;
+          if (msg.contains('Syntax error:')) {
+            throw SparqlSyntaxException(msg);
+          } else {
+            throw SparqlEvaluationException(msg);
+          }
         }
-        return decoded;
+        return parseQueryResult(decoded);
       } finally {
         _freeString(resPtr);
       }
     });
   }
 
-  /// Evaluates a SPARQL 1.1 update.
+  /// Evaluates a SPARQL 1.1/1.2 update.
   ///
-  /// Throws a [StateError] if the update is invalid or fails to execute.
+  /// Throws [StoreClosedException] if the store is closed.
+  /// Throws [StoreReadOnlyException] if attempting to update a read-only store.
+  /// Throws [SparqlSyntaxException] or [SparqlEvaluationException] if the update is invalid or fails to execute.
   void update(String update) {
-    if (_ptr.address == 0) throw StateError('Store is closed');
-    if (readOnly) throw StateError('Cannot modify a read-only store');
+    if (_ptr.address == 0) throw const StoreClosedException();
+    if (readOnly) throw const StoreReadOnlyException();
     using((Arena arena) {
       final updatePtr = update.toNativeUtf8(allocator: arena);
       final resPtr = _storeUpdate(_ptr, updatePtr);
       if (resPtr.address == 0) {
-        throw StateError('Update execution failed to return a result.');
+        throw const SparqlEvaluationException('Update execution failed to return a result.');
       }
       try {
         final resStr = resPtr.toDartString();
         final decoded = jsonDecode(resStr) as Map<String, dynamic>;
         if (decoded['type'] == 'error') {
-          throw StateError(decoded['message'] as String);
+          final msg = decoded['message'] as String;
+          if (msg.contains('Syntax error:')) {
+            throw SparqlSyntaxException(msg);
+          } else {
+            throw SparqlEvaluationException(msg);
+          }
         }
       } finally {
         _freeString(resPtr);
@@ -392,15 +409,17 @@ class Store {
 
   /// Loads RDF data from a string into the store.
   ///
-  /// Throws a [StateError] if loading or parsing fails.
+  /// Throws [StoreClosedException] if the store is closed.
+  /// Throws [StoreReadOnlyException] if attempting to write to a read-only store.
+  /// Throws [RdfParseException] if loading or parsing fails.
   void loadString(
     String data, {
     required RdfFormat format,
     String? baseUri,
     String? graphName,
   }) {
-    if (_ptr.address == 0) throw StateError('Store is closed');
-    if (readOnly) throw StateError('Cannot modify a read-only store');
+    if (_ptr.address == 0) throw const StoreClosedException();
+    if (readOnly) throw const StoreReadOnlyException();
     using((Arena arena) {
       final dataPtr = data.toNativeUtf8(allocator: arena);
       final formatPtr = format.value.toNativeUtf8(allocator: arena);
@@ -409,13 +428,13 @@ class Store {
 
       final resPtr = _storeLoad(_ptr, dataPtr, 0, formatPtr, basePtr, graphPtr);
       if (resPtr.address == 0) {
-        throw StateError('Load operation failed to return a result.');
+        throw const RdfParseException('Load operation failed to return a result.');
       }
       try {
         final resStr = resPtr.toDartString();
         final decoded = jsonDecode(resStr) as Map<String, dynamic>;
         if (decoded['type'] == 'error') {
-          throw StateError(decoded['message'] as String);
+          throw RdfParseException(decoded['message'] as String);
         }
       } finally {
         _freeString(resPtr);
@@ -425,15 +444,17 @@ class Store {
 
   /// Loads RDF data from a local file path into the store.
   ///
-  /// Throws a [StateError] if loading or parsing fails.
+  /// Throws [StoreClosedException] if the store is closed.
+  /// Throws [StoreReadOnlyException] if attempting to write to a read-only store.
+  /// Throws [RdfParseException] if loading or parsing fails.
   void loadFile(
     String filePath, {
     required RdfFormat format,
     String? baseUri,
     String? graphName,
   }) {
-    if (_ptr.address == 0) throw StateError('Store is closed');
-    if (readOnly) throw StateError('Cannot modify a read-only store');
+    if (_ptr.address == 0) throw const StoreClosedException();
+    if (readOnly) throw const StoreReadOnlyException();
     using((Arena arena) {
       final pathPtr = filePath.toNativeUtf8(allocator: arena);
       final formatPtr = format.value.toNativeUtf8(allocator: arena);
@@ -442,13 +463,13 @@ class Store {
 
       final resPtr = _storeLoad(_ptr, pathPtr, 1, formatPtr, basePtr, graphPtr);
       if (resPtr.address == 0) {
-        throw StateError('Load operation failed to return a result.');
+        throw const RdfParseException('Load operation failed to return a result.');
       }
       try {
         final resStr = resPtr.toDartString();
         final decoded = jsonDecode(resStr) as Map<String, dynamic>;
         if (decoded['type'] == 'error') {
-          throw StateError(decoded['message'] as String);
+          throw RdfParseException(decoded['message'] as String);
         }
       } finally {
         _freeString(resPtr);
@@ -458,25 +479,26 @@ class Store {
 
   /// Dumps the store contents (or a specific graph) as a serialized string.
   ///
-  /// Throws a [StateError] if serialization fails.
+  /// Throws [StoreClosedException] if the store is closed.
+  /// Throws [RdfParseException] if serialization fails.
   String dump({
     required RdfFormat format,
     String? graphName,
   }) {
-    if (_ptr.address == 0) throw StateError('Store is closed');
+    if (_ptr.address == 0) throw const StoreClosedException();
     return using((Arena arena) {
       final formatPtr = format.value.toNativeUtf8(allocator: arena);
       final graphPtr = graphName != null ? graphName.toNativeUtf8(allocator: arena) : nullptr;
 
       final resPtr = _storeDump(_ptr, formatPtr, graphPtr);
       if (resPtr.address == 0) {
-        throw StateError('Dump operation failed to return a result.');
+        throw const RdfParseException('Dump operation failed to return a result.');
       }
       try {
         final resStr = resPtr.toDartString();
         final decoded = jsonDecode(resStr) as Map<String, dynamic>;
         if (decoded['type'] == 'error') {
-          throw StateError(decoded['message'] as String);
+          throw RdfParseException(decoded['message'] as String);
         }
         return decoded['result'] as String;
       } finally {
@@ -487,9 +509,11 @@ class Store {
 
   /// Returns the number of quads/triples in the store.
   int get length {
-    if (_ptr.address == 0) throw StateError('Store is closed');
+    if (_ptr.address == 0) throw const StoreClosedException();
     return _storeLen(_ptr);
-  }  /// Frees the underlying Rust Store object.
+  }
+
+  /// Frees the underlying Rust Store object.
   void close() {
     if (_ptr.address != 0) {
       _finalizer.detach(this);
