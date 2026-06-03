@@ -1,18 +1,18 @@
 import 'dart:convert';
 import '../oxigraph.dart';
 
-/// Base class for SPARQL query results.
+/// A base class for SPARQL query results.
 sealed class QueryResult {
-  /// Const constructor for subclasses.
+  /// Creates a [QueryResult].
   const QueryResult();
 }
 
-/// Represents the boolean result of a SPARQL ASK query.
+/// A boolean result of a SPARQL ASK query.
 class BooleanResult extends QueryResult {
-  /// The boolean result value.
+  /// Whether the query evaluated to true.
   final bool value;
 
-  /// Creates a [BooleanResult] with the given boolean value.
+  /// Creates a [BooleanResult] with the given boolean [value].
   // ignore: avoid_positional_boolean_parameters
   const BooleanResult(this.value);
 
@@ -20,42 +20,45 @@ class BooleanResult extends QueryResult {
   String toString() => 'BooleanResult($value)';
 }
 
-/// Represents the binding solutions of a SPARQL SELECT query.
+/// A set of binding solutions returned by a SPARQL SELECT query.
 class SolutionsResult extends QueryResult {
   /// The variable names selected in the query.
   final List<String> variables;
 
-  /// The list of solution bindings. Each solution maps variable names to their bound [Term] values.
+  /// The solution bindings, where each map associates selected variable names with their bound [Term] values.
   final List<Map<String, Term>> bindings;
 
-  /// Creates a [SolutionsResult] with [variables] and solution [bindings].
+  /// Creates a [SolutionsResult] with the specified [variables] and [bindings].
   const SolutionsResult(this.variables, this.bindings);
 
   @override
-  String toString() => 'SolutionsResult(variables: $variables, bindingsCount: ${bindings.length})';
+  String toString() =>
+      'SolutionsResult(variables: $variables, bindingsCount: ${bindings.length})';
 }
 
-/// Represents the graph/dataset result of a SPARQL CONSTRUCT or DESCRIBE query.
+/// A graph or dataset result returned by a SPARQL CONSTRUCT or DESCRIBE query.
 class GraphResult extends QueryResult {
-  /// The set of triples/quads returned by the query.
+  /// The set of RDF quads representing the resulting graph.
   final Set<Quad> quads;
 
-  /// Creates a [GraphResult] with the set of [quads].
+  /// Creates a [GraphResult] containing the set of [quads].
   const GraphResult(this.quads);
 
   @override
   String toString() => 'GraphResult(quadsCount: ${quads.length})';
 }
 
-/// Parses a JSON decoded map returned by the SPARQL engine into a [QueryResult].
+/// The parsed [QueryResult] from the JSON-decoded [decoded] map.
 QueryResult parseQueryResult(Map<String, dynamic> decoded) {
   final type = decoded['type'] as String;
   switch (type) {
     case 'boolean':
-      final resJson = jsonDecode(decoded['result'] as String) as Map<String, dynamic>;
+      final resJson =
+          jsonDecode(decoded['result'] as String) as Map<String, dynamic>;
       return BooleanResult(resJson['boolean'] as bool);
     case 'solutions':
-      final resJson = jsonDecode(decoded['result'] as String) as Map<String, dynamic>;
+      final resJson =
+          jsonDecode(decoded['result'] as String) as Map<String, dynamic>;
       final head = resJson['head'] as Map<String, dynamic>;
       final vars = List<String>.from(head['vars'] as List);
       final results = resJson['results'] as Map<String, dynamic>;
@@ -65,7 +68,9 @@ QueryResult parseQueryResult(Map<String, dynamic> decoded) {
         final bMap = binding as Map<String, dynamic>;
         final solution = <String, Term>{};
         for (final entry in bMap.entries) {
-          solution[entry.key] = parseTermFromJson(entry.value as Map<String, dynamic>);
+          solution[entry.key] = parseTermFromJson(
+            entry.value as Map<String, dynamic>,
+          );
         }
         bindings.add(solution);
       }
@@ -78,14 +83,20 @@ QueryResult parseQueryResult(Map<String, dynamic> decoded) {
   }
 }
 
-/// Parses a term from its SPARQL JSON representation.
+/// The parsed [Term] from its SPARQL JSON [json] representation.
 Term parseTermFromJson(Map<String, dynamic> json) {
   final type = json['type'] as String;
   if (type == 'triple') {
     final valueMap = json['value'] as Map<String, dynamic>;
-    final subject = parseTermFromJson(valueMap['subject'] as Map<String, dynamic>);
-    final predicate = parseTermFromJson(valueMap['predicate'] as Map<String, dynamic>) as NamedNode;
-    final object = parseTermFromJson(valueMap['object'] as Map<String, dynamic>);
+    final subject = parseTermFromJson(
+      valueMap['subject'] as Map<String, dynamic>,
+    );
+    final predicate =
+        parseTermFromJson(valueMap['predicate'] as Map<String, dynamic>)
+            as NamedNode;
+    final object = parseTermFromJson(
+      valueMap['object'] as Map<String, dynamic>,
+    );
     return Triple(subject, predicate, object);
   }
   final value = json['value'] as String;
@@ -109,12 +120,15 @@ Term parseTermFromJson(Map<String, dynamic> json) {
   }
 }
 
+/// The parsed set of quads from the N-Triples formatted string [ntData].
 Set<Quad> _parseNTriples(String ntData) {
   if (ntData.trim().isEmpty) return const {};
   final tempStore = Store();
   try {
     tempStore.loadString(ntData, format: RdfFormat.nTriples);
-    final solutions = tempStore.query('SELECT ?s ?p ?o WHERE { ?s ?p ?o }') as SolutionsResult;
+    final solutions =
+        tempStore.query('SELECT ?s ?p ?o WHERE { ?s ?p ?o }')
+            as SolutionsResult;
     final result = <Quad>{};
     for (final binding in solutions.bindings) {
       final s = binding['s']!;

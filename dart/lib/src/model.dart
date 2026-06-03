@@ -1,9 +1,9 @@
 import 'package:meta/meta.dart';
 
-/// Base class for all RDF terms.
+/// A base class for all RDF terms.
 @immutable
 sealed class Term {
-  /// The string representation/value of the term.
+  /// The string representation of this term.
   final String value;
 
   /// Creates a [Term] with the given [value].
@@ -16,7 +16,7 @@ sealed class Term {
   int get hashCode;
 }
 
-/// Represents an RDF Named Node (IRI).
+/// An RDF Named Node (IRI).
 @immutable
 class NamedNode extends Term {
   /// Creates a [NamedNode] with the given [value] IRI.
@@ -32,7 +32,7 @@ class NamedNode extends Term {
   String toString() => '<$value>';
 }
 
-/// Represents an RDF Blank Node.
+/// An RDF Blank Node.
 @immutable
 class BlankNode extends Term {
   /// Creates a [BlankNode] with the given [value] identifier.
@@ -48,24 +48,24 @@ class BlankNode extends Term {
   String toString() => '_:$value';
 }
 
-/// Represents an RDF Literal.
+/// An RDF Literal.
 @immutable
 class Literal extends Term {
-  /// Optional language tag (e.g., 'en').
+  /// The optional language tag (e.g. 'en') of this literal.
   final String? language;
 
-  /// The RDF datatype.
+  /// The RDF datatype of this literal.
   final NamedNode datatype;
 
-  /// Creates an RDF [Literal] with the given [value], and optional [language] and [datatype].
-  const Literal(
-    super.value, {
-    this.language,
-    NamedNode? datatype,
-  }) : datatype = datatype ??
-            (language != null
-                ? const NamedNode('http://www.w3.org/1999/02/22-rdf-syntax-ns#langString')
-                : const NamedNode('http://www.w3.org/2001/XMLSchema#string'));
+  /// Creates an RDF [Literal] with the given [value] and optional [language] and [datatype].
+  const Literal(super.value, {this.language, NamedNode? datatype})
+    : datatype =
+          datatype ??
+          (language != null
+              ? const NamedNode(
+                  'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString',
+                )
+              : const NamedNode('http://www.w3.org/2001/XMLSchema#string'));
 
   @override
   bool operator ==(Object other) =>
@@ -89,10 +89,10 @@ class Literal extends Term {
   }
 }
 
-/// Base class for RDF graph names.
+/// A base class for RDF graph names.
 @immutable
 sealed class GraphName {
-  /// Const constructor for subclasses.
+  /// Creates a [GraphName].
   const GraphName();
 
   @override
@@ -102,7 +102,7 @@ sealed class GraphName {
   int get hashCode;
 }
 
-/// Represents the default graph.
+/// The default graph name.
 @immutable
 class DefaultGraph extends GraphName {
   /// Creates a reference to the [DefaultGraph].
@@ -118,10 +118,10 @@ class DefaultGraph extends GraphName {
   String toString() => 'DefaultGraph';
 }
 
-/// Represents a named graph identified by a [NamedNode].
+/// A named graph name identified by a [NamedNode].
 @immutable
 class NamedGraph extends GraphName {
-  /// The name of the graph.
+  /// The name of this graph.
   final NamedNode name;
 
   /// Creates a [NamedGraph] with the given [name].
@@ -137,29 +137,33 @@ class NamedGraph extends GraphName {
   String toString() => 'NamedGraph($name)';
 }
 
-/// Represents an RDF quad consisting of a subject, predicate, object, and graph name.
+/// An RDF quad consisting of a subject, predicate, object, and graph name.
 @immutable
 class Quad {
-  /// The subject of the quad (must be [NamedNode] or [BlankNode]).
+  /// The subject of this quad.
+  ///
+  /// The subject must be a [NamedNode] or a [BlankNode].
   final Term subject;
 
-  /// The predicate of the quad.
+  /// The predicate of this quad.
   final NamedNode predicate;
 
-  /// The object of the quad.
+  /// The object of this quad.
   final Term object;
 
-  /// The graph name containing the quad.
+  /// The graph name containing this quad.
   final GraphName graphName;
 
-  /// Creates an RDF [Quad] with a [subject], [predicate], [object], and optional [graphName].
+  /// Creates an RDF [Quad] with the specified [subject], [predicate], [object], and optional [graphName].
   const Quad(
     this.subject,
     this.predicate,
     this.object, [
     this.graphName = const DefaultGraph(),
-  ]) : assert(subject is NamedNode || subject is BlankNode,
-            'Subject of a quad must be a NamedNode or BlankNode');
+  ]) : assert(
+         subject is NamedNode || subject is BlankNode,
+         'Subject of a quad must be a NamedNode or BlankNode',
+       );
 
   @override
   bool operator ==(Object other) =>
@@ -175,25 +179,29 @@ class Quad {
   String toString() => '$subject $predicate $object $graphName .';
 }
 
-/// Represents an RDF 1.2 Triple Term (quoted triple).
+/// An RDF 1.2 Triple Term (quoted triple).
 ///
 /// Triple terms are treated as RDF [Term]s and can be placed in the object position.
 @immutable
 class Triple extends Term {
-  /// The subject of the triple (must be [NamedNode] or [BlankNode]).
+  /// The subject of this triple.
+  ///
+  /// The subject must be a [NamedNode] or a [BlankNode].
   final Term subject;
 
-  /// The predicate of the triple.
+  /// The predicate of this triple.
   final NamedNode predicate;
 
-  /// The object of the triple.
+  /// The object of this triple.
   final Term object;
 
-  /// Creates an RDF 1.2 [Triple] term with a [subject], [predicate], and [object].
+  /// Creates an RDF 1.2 [Triple] term with the specified [subject], [predicate], and [object].
   const Triple(this.subject, this.predicate, this.object)
-      : assert(subject is NamedNode || subject is BlankNode,
-            'Subject of a triple term must be a NamedNode or BlankNode'),
-        super('');
+    : assert(
+        subject is NamedNode || subject is BlankNode,
+        'Subject of a triple term must be a NamedNode or BlankNode',
+      ),
+      super('');
 
   @override
   String get value => toString();
@@ -211,4 +219,3 @@ class Triple extends Term {
   @override
   String toString() => '<<( $subject $predicate $object )>>';
 }
-

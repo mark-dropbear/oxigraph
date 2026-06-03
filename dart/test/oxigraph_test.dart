@@ -36,8 +36,10 @@ void main() {
       final p = const NamedNode('http://example.com/p');
       final oSimple = const Literal('Hello World from Dart!');
       final oLang = const Literal('Bonjour', language: 'fr');
-      final oTyped = const Literal('42',
-          datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'));
+      final oTyped = const Literal(
+        '42',
+        datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'),
+      );
 
       store.insert(s, p, oSimple);
       store.insert(s, p, oLang);
@@ -169,7 +171,9 @@ void main() {
       expect(o1Quads, contains(q3));
 
       // Match by graph name
-      final defaultGraphQuads = store.quadsForPattern(graphName: const DefaultGraph());
+      final defaultGraphQuads = store.quadsForPattern(
+        graphName: const DefaultGraph(),
+      );
       expect(defaultGraphQuads.length, 2);
       expect(defaultGraphQuads, contains(q1));
       expect(defaultGraphQuads, contains(q3));
@@ -179,7 +183,9 @@ void main() {
       expect(g1Quads.first, equals(q2));
 
       // Match nonexistent
-      final emptyQuads = store.quadsForPattern(subject: const NamedNode('http://example.com/nonexistent'));
+      final emptyQuads = store.quadsForPattern(
+        subject: const NamedNode('http://example.com/nonexistent'),
+      );
       expect(emptyQuads, isEmpty);
 
       // Invalid subject throws ArgumentError
@@ -213,34 +219,37 @@ void main() {
       );
     });
 
-    test('on-disk persistence holds data across store instances with LocalFileSystem', () {
-      final fs = const LocalFileSystem();
-      final tempDir = fs.systemTempDirectory.createTempSync('oxigraph_test_');
-      try {
-        final writeStore = Store(tempDir);
-        writeStore.insert(
-          const NamedNode('http://example.com/s'),
-          const NamedNode('http://example.com/p'),
-          const NamedNode('http://example.com/o'),
-        );
-        expect(writeStore.length, 1);
-        writeStore.close();
-
-        final readStore = Store(tempDir);
-        expect(readStore.length, 1);
-        expect(
-          readStore.contains(
+    test(
+      'on-disk persistence holds data across store instances with LocalFileSystem',
+      () {
+        final fs = const LocalFileSystem();
+        final tempDir = fs.systemTempDirectory.createTempSync('oxigraph_test_');
+        try {
+          final writeStore = Store(tempDir);
+          writeStore.insert(
             const NamedNode('http://example.com/s'),
             const NamedNode('http://example.com/p'),
             const NamedNode('http://example.com/o'),
-          ),
-          isTrue,
-        );
-        readStore.close();
-      } finally {
-        tempDir.deleteSync(recursive: true);
-      }
-    });
+          );
+          expect(writeStore.length, 1);
+          writeStore.close();
+
+          final readStore = Store(tempDir);
+          expect(readStore.length, 1);
+          expect(
+            readStore.contains(
+              const NamedNode('http://example.com/s'),
+              const NamedNode('http://example.com/p'),
+              const NamedNode('http://example.com/o'),
+            ),
+            isTrue,
+          );
+          readStore.close();
+        } finally {
+          tempDir.deleteSync(recursive: true);
+        }
+      },
+    );
 
     test('Store falls back to in-memory when using MemoryFileSystem', () {
       final fs = MemoryFileSystem();
@@ -265,18 +274,38 @@ void main() {
     });
 
     test('SPARQL SELECT query retrieves solutions', () {
-      store.insert(const NamedNode('http://example.com/s1'), const NamedNode('http://example.com/p1'), const NamedNode('http://example.com/o1'));
-      store.insert(const NamedNode('http://example.com/s2'), const NamedNode('http://example.com/p2'), const NamedNode('http://example.com/o2'));
+      store.insert(
+        const NamedNode('http://example.com/s1'),
+        const NamedNode('http://example.com/p1'),
+        const NamedNode('http://example.com/o1'),
+      );
+      store.insert(
+        const NamedNode('http://example.com/s2'),
+        const NamedNode('http://example.com/p2'),
+        const NamedNode('http://example.com/o2'),
+      );
 
-      final qResult = store.query('SELECT ?s WHERE { ?s <http://example.com/p1> ?o }');
+      final qResult = store.query(
+        'SELECT ?s WHERE { ?s <http://example.com/p1> ?o }',
+      );
       expect(qResult, isA<SolutionsResult>());
       final solutions = qResult as SolutionsResult;
-      expect(solutions.bindings.map((b) => b['s']!.value), contains('http://example.com/s1'));
-      expect(solutions.bindings.map((b) => b['s']!.value), isNot(contains('http://example.com/s2')));
+      expect(
+        solutions.bindings.map((b) => b['s']!.value),
+        contains('http://example.com/s1'),
+      );
+      expect(
+        solutions.bindings.map((b) => b['s']!.value),
+        isNot(contains('http://example.com/s2')),
+      );
     });
 
     test('SPARQL ASK query returns boolean', () {
-      store.insert(const NamedNode('http://example.com/s1'), const NamedNode('http://example.com/p1'), const NamedNode('http://example.com/o1'));
+      store.insert(
+        const NamedNode('http://example.com/s1'),
+        const NamedNode('http://example.com/p1'),
+        const NamedNode('http://example.com/o1'),
+      );
 
       final askTrue = store.query('ASK { ?s <http://example.com/p1> ?o }');
       expect(askTrue, isA<BooleanResult>());
@@ -288,11 +317,18 @@ void main() {
     });
 
     test('SPARQL CONSTRUCT query returns graph', () {
-      store.insert(const NamedNode('http://example.com/s1'), const NamedNode('http://example.com/p1'), const NamedNode('http://example.com/o1'));
+      store.insert(
+        const NamedNode('http://example.com/s1'),
+        const NamedNode('http://example.com/p1'),
+        const NamedNode('http://example.com/o1'),
+      );
 
       final constructResult = store.query('CONSTRUCT WHERE { ?s ?p ?o }');
       expect(constructResult, isA<GraphResult>());
-      expect((constructResult as GraphResult).quads.map((q) => q.subject.value), contains('http://example.com/s1'));
+      expect(
+        (constructResult as GraphResult).quads.map((q) => q.subject.value),
+        contains('http://example.com/s1'),
+      );
     });
 
     test('SPARQL query syntax error throws SparqlSyntaxException', () {
@@ -310,13 +346,15 @@ void main() {
       );
       expect(store.length, 1);
       expect(
-        store.contains(const NamedNode('http://example.com/s1'), const NamedNode('http://example.com/p1'), const NamedNode('http://example.com/o1')),
+        store.contains(
+          const NamedNode('http://example.com/s1'),
+          const NamedNode('http://example.com/p1'),
+          const NamedNode('http://example.com/o1'),
+        ),
         isTrue,
       );
 
-      store.update(
-        'DELETE WHERE { <http://example.com/s1> ?p ?o }',
-      );
+      store.update('DELETE WHERE { <http://example.com/s1> ?p ?o }');
       expect(store.length, 0);
     });
 
@@ -329,7 +367,9 @@ void main() {
 
     test('Read-only on-disk store works as expected', () {
       final fs = const LocalFileSystem();
-      final tempDir = fs.systemTempDirectory.createTempSync('oxigraph_readonly_test_');
+      final tempDir = fs.systemTempDirectory.createTempSync(
+        'oxigraph_readonly_test_',
+      );
       try {
         final initStore = Store(tempDir);
         initStore.insert(
@@ -352,19 +392,33 @@ void main() {
           isTrue,
         );
 
-        final selectRes = roStore.query('SELECT ?s WHERE { ?s ?p ?o }') as SolutionsResult;
-        expect(selectRes.bindings.map((b) => b['s']!.value), contains('http://example.com/s'));
+        final selectRes =
+            roStore.query('SELECT ?s WHERE { ?s ?p ?o }') as SolutionsResult;
+        expect(
+          selectRes.bindings.map((b) => b['s']!.value),
+          contains('http://example.com/s'),
+        );
 
         expect(
-          () => roStore.insert(const NamedNode('http://example.com/s2'), const NamedNode('http://example.com/p2'), const NamedNode('http://example.com/o2')),
+          () => roStore.insert(
+            const NamedNode('http://example.com/s2'),
+            const NamedNode('http://example.com/p2'),
+            const NamedNode('http://example.com/o2'),
+          ),
           throwsA(isA<StoreReadOnlyException>()),
         );
         expect(
-          () => roStore.remove(const NamedNode('http://example.com/s'), const NamedNode('http://example.com/p'), const NamedNode('http://example.com/o')),
+          () => roStore.remove(
+            const NamedNode('http://example.com/s'),
+            const NamedNode('http://example.com/p'),
+            const NamedNode('http://example.com/o'),
+          ),
           throwsA(isA<StoreReadOnlyException>()),
         );
         expect(
-          () => roStore.update('INSERT DATA { <http://example.com/s2> <http://example.com/p2> <http://example.com/o2> }'),
+          () => roStore.update(
+            'INSERT DATA { <http://example.com/s2> <http://example.com/p2> <http://example.com/o2> }',
+          ),
           throwsA(isA<StoreReadOnlyException>()),
         );
 
@@ -377,20 +431,26 @@ void main() {
     test('Read-only store constructor validation', () {
       final memFs = MemoryFileSystem();
       final tempDir = memFs.directory('/db');
-      expect(
-        () => Store.readOnly(tempDir),
-        throwsArgumentError,
-      );
+      expect(() => Store.readOnly(tempDir), throwsArgumentError);
     });
 
     test('loadString and dump works with Turtle and N-Triples', () {
-      const turtleData = '@prefix ex: <http://example.com/> .\n'
+      const turtleData =
+          '@prefix ex: <http://example.com/> .\n'
           'ex:s ex:p ex:o .';
 
-      store.loadString(turtleData, format: RdfFormat.turtle, baseUri: 'http://example.com/');
+      store.loadString(
+        turtleData,
+        format: RdfFormat.turtle,
+        baseUri: 'http://example.com/',
+      );
       expect(store.length, 1);
       expect(
-        store.contains(const NamedNode('http://example.com/s'), const NamedNode('http://example.com/p'), const NamedNode('http://example.com/o')),
+        store.contains(
+          const NamedNode('http://example.com/s'),
+          const NamedNode('http://example.com/p'),
+          const NamedNode('http://example.com/o'),
+        ),
         isTrue,
       );
 
@@ -400,13 +460,17 @@ void main() {
       final ntDump = store.dump(format: RdfFormat.nTriples);
       expect(
         ntDump.trim(),
-        equals('<http://example.com/s> <http://example.com/p> <http://example.com/o> .'),
+        equals(
+          '<http://example.com/s> <http://example.com/p> <http://example.com/o> .',
+        ),
       );
     });
 
     test('loadFile loads data correctly from disk', () {
       final fs = const LocalFileSystem();
-      final tempFile = fs.systemTempDirectory.createTempSync('oxigraph_file_test_').childFile('data.nt');
+      final tempFile = fs.systemTempDirectory
+          .createTempSync('oxigraph_file_test_')
+          .childFile('data.nt');
       try {
         tempFile.writeAsStringSync(
           '<http://example.com/s1> <http://example.com/p1> <http://example.com/o1> .\n'
@@ -416,11 +480,19 @@ void main() {
         store.loadFile(tempFile.path, format: RdfFormat.nTriples);
         expect(store.length, 2);
         expect(
-          store.contains(const NamedNode('http://example.com/s1'), const NamedNode('http://example.com/p1'), const NamedNode('http://example.com/o1')),
+          store.contains(
+            const NamedNode('http://example.com/s1'),
+            const NamedNode('http://example.com/p1'),
+            const NamedNode('http://example.com/o1'),
+          ),
           isTrue,
         );
         expect(
-          store.contains(const NamedNode('http://example.com/s2'), const NamedNode('http://example.com/p2'), const NamedNode('http://example.com/o2')),
+          store.contains(
+            const NamedNode('http://example.com/s2'),
+            const NamedNode('http://example.com/p2'),
+            const NamedNode('http://example.com/o2'),
+          ),
           isTrue,
         );
       } finally {
@@ -435,7 +507,10 @@ void main() {
       );
 
       expect(
-        () => store.loadFile('/nonexistent/file/path.nt', format: RdfFormat.nTriples),
+        () => store.loadFile(
+          '/nonexistent/file/path.nt',
+          format: RdfFormat.nTriples,
+        ),
         throwsA(isA<RdfParseException>()),
       );
     });
@@ -489,17 +564,24 @@ void main() {
       );
       store.insert(s, p, oTriple);
 
-      final qResult = store.query('SELECT ?o WHERE { <http://example.com/s> <http://example.com/p> ?o }');
+      final qResult = store.query(
+        'SELECT ?o WHERE { <http://example.com/s> <http://example.com/p> ?o }',
+      );
       expect(qResult, isA<SolutionsResult>());
       final solutions = qResult as SolutionsResult;
       expect(solutions.bindings.first['o'], equals(oTriple));
     });
 
     test('loadString and dump RDF 1.2 triple terms in Turtle and N-Triples', () {
-      const turtleData = '@prefix ex: <http://example.com/> .\n'
+      const turtleData =
+          '@prefix ex: <http://example.com/> .\n'
           'ex:s ex:p <<( ex:alice ex:knows ex:bob )>> .';
 
-      store.loadString(turtleData, format: RdfFormat.turtle, baseUri: 'http://example.com/');
+      store.loadString(
+        turtleData,
+        format: RdfFormat.turtle,
+        baseUri: 'http://example.com/',
+      );
       expect(store.length, 1);
       expect(
         store.contains(
@@ -517,7 +599,9 @@ void main() {
       final ntDump = store.dump(format: RdfFormat.nTriples);
       expect(
         ntDump.trim(),
-        equals('<http://example.com/s> <http://example.com/p> <<( <http://example.com/alice> <http://example.com/knows> <http://example.com/bob> )>> .'),
+        equals(
+          '<http://example.com/s> <http://example.com/p> <<( <http://example.com/alice> <http://example.com/knows> <http://example.com/bob> )>> .',
+        ),
       );
     });
 
@@ -526,7 +610,10 @@ void main() {
         store.insert(
           const NamedNode('http://example/book1'),
           const NamedNode('http://example.org/ns#price'),
-          const Literal('42', datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer')),
+          const Literal(
+            '42',
+            datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'),
+          ),
         );
         expect(store.length, 1);
 
@@ -541,22 +628,39 @@ void main() {
 
         expect(store.length, 3);
         expect(
-          store.contains(const NamedNode('http://example/book1'), const NamedNode('http://example.org/ns#price'), const Literal('42', datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'))),
+          store.contains(
+            const NamedNode('http://example/book1'),
+            const NamedNode('http://example.org/ns#price'),
+            const Literal(
+              '42',
+              datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'),
+            ),
+          ),
           isTrue,
         );
         expect(
-          store.contains(const NamedNode('http://example/book1'), const NamedNode('http://purl.org/dc/elements/1.1/title'), const Literal('A new book')),
+          store.contains(
+            const NamedNode('http://example/book1'),
+            const NamedNode('http://purl.org/dc/elements/1.1/title'),
+            const Literal('A new book'),
+          ),
           isTrue,
         );
         expect(
-          store.contains(const NamedNode('http://example/book1'), const NamedNode('http://purl.org/dc/elements/1.1/creator'), const Literal('A.N.Other')),
+          store.contains(
+            const NamedNode('http://example/book1'),
+            const NamedNode('http://purl.org/dc/elements/1.1/creator'),
+            const Literal('A.N.Other'),
+          ),
           isTrue,
         );
       });
 
       test('Example 2: Adding a triple to a named graph', () {
-        final bookStoreGraph = const NamedGraph(NamedNode('http://example/bookStore'));
-        
+        final bookStoreGraph = const NamedGraph(
+          NamedNode('http://example/bookStore'),
+        );
+
         store.insert(
           const NamedNode('http://example/book1'),
           const NamedNode('http://purl.org/dc/elements/1.1/title'),
@@ -586,7 +690,10 @@ void main() {
           store.contains(
             const NamedNode('http://example/book1'),
             const NamedNode('http://example.org/ns#price'),
-            const Literal('42', datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer')),
+            const Literal(
+              '42',
+              datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'),
+            ),
             bookStoreGraph,
           ),
           isTrue,
@@ -596,7 +703,10 @@ void main() {
       test('Example 3: Adding a reifying triple', () {
         final bob = const NamedNode('http://www.example.org/bob');
         final age = const NamedNode('http://www.example.org/age');
-        final literal23 = const Literal('23', datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'));
+        final literal23 = const Literal(
+          '23',
+          datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'),
+        );
 
         // Part 1: Insert reifying triple term only
         store.update('''
@@ -662,8 +772,13 @@ void main() {
         final book2 = const NamedNode('http://example/book2');
         final price = const NamedNode('http://example.org/ns#price');
         final title = const NamedNode('http://purl.org/dc/elements/1.1/title');
-        final creator = const NamedNode('http://purl.org/dc/elements/1.1/creator');
-        final literal42 = const Literal('42', datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'));
+        final creator = const NamedNode(
+          'http://purl.org/dc/elements/1.1/creator',
+        );
+        final literal42 = const Literal(
+          '42',
+          datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'),
+        );
         final dcTitle = const Literal('David Copperfield');
         final dcCreator = const Literal('Edmund Wells');
 
@@ -687,17 +802,23 @@ void main() {
         expect(store.contains(book2, creator, dcCreator), isFalse);
       });
 
-      test('Example 5: Removing a triple from a named graph and inserting another', () {
-        final bookStoreGraph = const NamedGraph(NamedNode('http://example/bookStore'));
-        final book1 = const NamedNode('http://example/book1');
-        final title = const NamedNode('http://purl.org/dc/elements/1.1/title');
-        final typoTitle = const Literal('Fundamentals of Compiler Desing');
-        final correctTitle = const Literal('Fundamentals of Compiler Design');
+      test(
+        'Example 5: Removing a triple from a named graph and inserting another',
+        () {
+          final bookStoreGraph = const NamedGraph(
+            NamedNode('http://example/bookStore'),
+          );
+          final book1 = const NamedNode('http://example/book1');
+          final title = const NamedNode(
+            'http://purl.org/dc/elements/1.1/title',
+          );
+          final typoTitle = const Literal('Fundamentals of Compiler Desing');
+          final correctTitle = const Literal('Fundamentals of Compiler Design');
 
-        store.insert(book1, title, typoTitle, bookStoreGraph);
-        expect(store.length, 1);
+          store.insert(book1, title, typoTitle, bookStoreGraph);
+          expect(store.length, 1);
 
-        store.update('''
+          store.update('''
           PREFIX dc: <http://purl.org/dc/elements/1.1/>
           DELETE DATA
           { GRAPH <http://example/bookStore> { <http://example/book1>  dc:title  "Fundamentals of Compiler Desing" } } ;
@@ -707,15 +828,25 @@ void main() {
           { GRAPH <http://example/bookStore> { <http://example/book1>  dc:title  "Fundamentals of Compiler Design" } }
         ''');
 
-        expect(store.length, 1);
-        expect(store.contains(book1, title, typoTitle, bookStoreGraph), isFalse);
-        expect(store.contains(book1, title, correctTitle, bookStoreGraph), isTrue);
-      });
+          expect(store.length, 1);
+          expect(
+            store.contains(book1, title, typoTitle, bookStoreGraph),
+            isFalse,
+          );
+          expect(
+            store.contains(book1, title, correctTitle, bookStoreGraph),
+            isTrue,
+          );
+        },
+      );
 
       test('Example 6: Removing a reifying triple', () {
         final bob = const NamedNode('http://www.example.org/bob');
         final age = const NamedNode('http://www.example.org/age');
-        final literal23 = const Literal('23', datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'));
+        final literal23 = const Literal(
+          '23',
+          datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'),
+        );
 
         // Part 1: deleting the reified triple first should not delete the asserted triple
         store.update('''
@@ -784,8 +915,6 @@ void main() {
         expect(askReified, isA<BooleanResult>());
         expect((askReified as BooleanResult).value, isTrue);
       });
-
     });
   });
 }
-
