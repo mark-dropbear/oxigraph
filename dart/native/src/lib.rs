@@ -695,6 +695,130 @@ pub unsafe extern "C" fn oxigraph_store_dump(
     std::ffi::CString::new(payload.to_string()).unwrap().into_raw()
 }
 
+fn term_to_json(term: &Term) -> serde_json::Value {
+    match term {
+        Term::NamedNode(node) => serde_json::json!({
+            "type": "uri",
+            "value": node.as_str()
+        }),
+        Term::BlankNode(node) => serde_json::json!({
+            "type": "bnode",
+            "value": node.as_str()
+        }),
+        Term::Literal(lit) => {
+            let mut val = serde_json::json!({
+                "type": "literal",
+                "value": lit.value()
+            });
+            if let Some(lang) = lit.language() {
+                val["xml:lang"] = serde_json::json!(lang);
+            } else {
+                val["datatype"] = serde_json::json!(lit.datatype().as_str());
+            }
+            val
+        }
+        Term::Triple(triple) => serde_json::json!({
+            "type": "triple",
+            "value": {
+                "subject": subject_to_json(&triple.subject),
+                "predicate": term_to_json(&Term::NamedNode(triple.predicate.clone())),
+                "object": term_to_json(&triple.object)
+            }
+        })
+    }
+}
+
+fn subject_to_json(subject: &NamedOrBlankNode) -> serde_json::Value {
+    match subject {
+        NamedOrBlankNode::NamedNode(node) => serde_json::json!({
+            "type": "uri",
+            "value": node.as_str()
+        }),
+        NamedOrBlankNode::BlankNode(node) => serde_json::json!({
+            "type": "bnode",
+            "value": node.as_str()
+        })
+    }
+}
+
+fn graph_name_to_json(graph_name: &GraphName) -> serde_json::Value {
+    match graph_name {
+        GraphName::DefaultGraph => serde_json::json!({
+            "type": "default"
+        }),
+        GraphName::NamedNode(node) => serde_json::json!({
+            "type": "uri",
+            "value": node.as_str()
+        }),
+        GraphName::BlankNode(node) => serde_json::json!({
+            "type": "bnode",
+            "value": node.as_str()
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn oxigraph_store_quads_for_pattern(
+    store: *mut Store,
+    s_type: i32,
+    s_val: *const c_char,
+    p_val: *const c_char,
+    o_type: i32,
+    o_val: *const c_char,
+    o_lang: *const c_char,
+    o_datatype: *const c_char,
+    g_type: i32,
+    g_val: *const c_char,
+) -> *mut c_char {
+    if store.is_null() {
+        let err_json = serde_json::json!({
+            "type": "error",
+            "message": "Store pointer is null"
+        });
+        return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
+    }
+    let store = unsafe { &*store };
+
+    let s = unsafe { build_subject(s_type, s_val) }.ok();
+    let p = unsafe { build_predicate(p_val) }.ok();
+    let o = unsafe { build_object(o_type, o_val, o_lang, o_datatype) }.ok();
+    let g = unsafe { build_graph_name(g_type, g_val) }.ok();
+
+    let quads_iter = store.quads_for_pattern(
+        s.as_ref(),
+        p.as_ref(),
+        o.as_ref(),
+        g.as_ref(),
+    );
+
+    let mut json_quads = Vec::new();
+    for quad_res in quads_iter {
+        let quad = match quad_res {
+            Ok(q) => q,
+            Err(e) => {
+                let err_json = serde_json::json!({
+                    "type": "error",
+                    "message": format!("Lookup error: {}", e)
+                });
+                return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
+            }
+        };
+        json_quads.push(serde_json::json!({
+            "subject": subject_to_json(&quad.subject),
+            "predicate": term_to_json(&Term::NamedNode(quad.predicate)),
+            "object": term_to_json(&quad.object),
+            "graph": graph_name_to_json(&quad.graph_name)
+        }));
+    }
+
+    let payload = serde_json::json!({
+        "type": "success",
+        "quads": json_quads
+    });
+
+    std::ffi::CString::new(payload.to_string()).unwrap().into_raw()
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_free_string(ptr: *mut c_char) {
     if !ptr.is_null() {

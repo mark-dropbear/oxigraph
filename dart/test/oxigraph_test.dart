@@ -127,6 +127,68 @@ void main() {
       expect(store.containsQuad(q2), isTrue);
     });
 
+    test('quadsForPattern retrieves matching quads', () {
+      final s1 = const NamedNode('http://example.com/s1');
+      final s2 = const NamedNode('http://example.com/s2');
+      final p1 = const NamedNode('http://example.com/p1');
+      final p2 = const NamedNode('http://example.com/p2');
+      final o1 = const NamedNode('http://example.com/o1');
+      final o2 = const Literal('hello', language: 'en');
+      final g1 = const NamedGraph(NamedNode('http://example.com/g1'));
+
+      final q1 = Quad(s1, p1, o1);
+      final q2 = Quad(s1, p2, o2, g1);
+      final q3 = Quad(s2, p1, o1);
+
+      store.add(q1);
+      store.add(q2);
+      store.add(q3);
+
+      // Match all
+      final allQuads = store.quadsForPattern();
+      expect(allQuads.length, 3);
+      expect(allQuads, contains(q1));
+      expect(allQuads, contains(q2));
+      expect(allQuads, contains(q3));
+
+      // Match by subject
+      final s1Quads = store.quadsForPattern(subject: s1);
+      expect(s1Quads.length, 2);
+      expect(s1Quads, contains(q1));
+      expect(s1Quads, contains(q2));
+
+      // Match by predicate
+      final p2Quads = store.quadsForPattern(predicate: p2);
+      expect(p2Quads.length, 1);
+      expect(p2Quads.first, equals(q2));
+
+      // Match by object
+      final o1Quads = store.quadsForPattern(object: o1);
+      expect(o1Quads.length, 2);
+      expect(o1Quads, contains(q1));
+      expect(o1Quads, contains(q3));
+
+      // Match by graph name
+      final defaultGraphQuads = store.quadsForPattern(graphName: const DefaultGraph());
+      expect(defaultGraphQuads.length, 2);
+      expect(defaultGraphQuads, contains(q1));
+      expect(defaultGraphQuads, contains(q3));
+
+      final g1Quads = store.quadsForPattern(graphName: g1);
+      expect(g1Quads.length, 1);
+      expect(g1Quads.first, equals(q2));
+
+      // Match nonexistent
+      final emptyQuads = store.quadsForPattern(subject: const NamedNode('http://example.com/nonexistent'));
+      expect(emptyQuads, isEmpty);
+
+      // Invalid subject throws ArgumentError
+      expect(
+        () => store.quadsForPattern(subject: const Literal('literal-subj')),
+        throwsArgumentError,
+      );
+    });
+
     test('Quad constructor validates subject position', () {
       expect(
         () => Quad(

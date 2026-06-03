@@ -37,10 +37,10 @@ class SolutionsResult extends QueryResult {
 
 /// Represents the graph/dataset result of a SPARQL CONSTRUCT or DESCRIBE query.
 class GraphResult extends QueryResult {
-  /// The list of triples/quads returned by the query.
-  final List<Quad> quads;
+  /// The set of triples/quads returned by the query.
+  final Set<Quad> quads;
 
-  /// Creates a [GraphResult] with the list of [quads].
+  /// Creates a [GraphResult] with the set of [quads].
   const GraphResult(this.quads);
 
   @override
@@ -65,7 +65,7 @@ QueryResult parseQueryResult(Map<String, dynamic> decoded) {
         final bMap = binding as Map<String, dynamic>;
         final solution = <String, Term>{};
         for (final entry in bMap.entries) {
-          solution[entry.key] = _parseTermFromJson(entry.value as Map<String, dynamic>);
+          solution[entry.key] = parseTermFromJson(entry.value as Map<String, dynamic>);
         }
         bindings.add(solution);
       }
@@ -78,13 +78,14 @@ QueryResult parseQueryResult(Map<String, dynamic> decoded) {
   }
 }
 
-Term _parseTermFromJson(Map<String, dynamic> json) {
+/// Parses a term from its SPARQL JSON representation.
+Term parseTermFromJson(Map<String, dynamic> json) {
   final type = json['type'] as String;
   if (type == 'triple') {
     final valueMap = json['value'] as Map<String, dynamic>;
-    final subject = _parseTermFromJson(valueMap['subject'] as Map<String, dynamic>);
-    final predicate = _parseTermFromJson(valueMap['predicate'] as Map<String, dynamic>) as NamedNode;
-    final object = _parseTermFromJson(valueMap['object'] as Map<String, dynamic>);
+    final subject = parseTermFromJson(valueMap['subject'] as Map<String, dynamic>);
+    final predicate = parseTermFromJson(valueMap['predicate'] as Map<String, dynamic>) as NamedNode;
+    final object = parseTermFromJson(valueMap['object'] as Map<String, dynamic>);
     return Triple(subject, predicate, object);
   }
   final value = json['value'] as String;
@@ -108,13 +109,13 @@ Term _parseTermFromJson(Map<String, dynamic> json) {
   }
 }
 
-List<Quad> _parseNTriples(String ntData) {
-  if (ntData.trim().isEmpty) return const [];
+Set<Quad> _parseNTriples(String ntData) {
+  if (ntData.trim().isEmpty) return const {};
   final tempStore = Store();
   try {
     tempStore.loadString(ntData, format: RdfFormat.nTriples);
     final solutions = tempStore.query('SELECT ?s ?p ?o WHERE { ?s ?p ?o }') as SolutionsResult;
-    final result = <Quad>[];
+    final result = <Quad>{};
     for (final binding in solutions.bindings) {
       final s = binding['s']!;
       final p = binding['p']! as NamedNode;

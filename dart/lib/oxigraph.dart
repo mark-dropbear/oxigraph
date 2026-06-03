@@ -162,6 +162,32 @@ external Pointer<Utf8> _storeDump(
   Pointer<Utf8> graphName,
 );
 
+@Native<
+    Pointer<Utf8> Function(
+      Pointer<Void>,
+      Int32,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Int32,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Int32,
+      Pointer<Utf8>,
+    )>(symbol: 'oxigraph_store_quads_for_pattern')
+external Pointer<Utf8> _storeQuadsForPattern(
+  Pointer<Void> store,
+  int sType,
+  Pointer<Utf8> sVal,
+  Pointer<Utf8> pVal,
+  int oType,
+  Pointer<Utf8> oVal,
+  Pointer<Utf8> oLang,
+  Pointer<Utf8> oDatatype,
+  int gType,
+  Pointer<Utf8> gVal,
+);
+
 @Native<Void Function(Pointer<Utf8>)>(symbol: 'oxigraph_free_string')
 external void _freeString(Pointer<Utf8> ptr);
 
@@ -507,6 +533,144 @@ class Store implements Finalizable {
   int get length {
     if (_ptr.address == 0) throw const StoreClosedException();
     return _storeLen(_ptr);
+  }
+
+  /// Returns all quads matching the given pattern.
+  ///
+  /// Setting any of the parameters to `null` acts as a wildcard matching any value.
+  /// Throws [StoreClosedException] if the store is closed.
+  Set<Quad> quadsForPattern({
+    Term? subject,
+    NamedNode? predicate,
+    Term? object,
+    GraphName? graphName,
+  }) {
+    if (_ptr.address == 0) throw const StoreClosedException();
+    if (subject != null) {
+      if (subject is! NamedNode && subject is! BlankNode) {
+        throw ArgumentError('Subject must be a NamedNode or BlankNode');
+      }
+    }
+
+    return using((Arena arena) {
+      final int sType;
+      final Pointer<Utf8> sVal;
+      if (subject == null) {
+        sType = 0;
+        sVal = nullptr;
+      } else if (subject is NamedNode) {
+        sType = 1;
+        sVal = subject.value.toNativeUtf8(allocator: arena);
+      } else if (subject is BlankNode) {
+        sType = 2;
+        sVal = subject.value.toNativeUtf8(allocator: arena);
+      } else {
+        throw ArgumentError('Unsupported subject type: ${subject.runtimeType}');
+      }
+
+      final pVal = predicate != null
+          ? predicate.value.toNativeUtf8(allocator: arena)
+          : nullptr;
+
+      final int oType;
+      final Pointer<Utf8> oVal;
+      final Pointer<Utf8> oLang;
+      final Pointer<Utf8> oDatatype;
+      if (object == null) {
+        oType = 0;
+        oVal = nullptr;
+        oLang = nullptr;
+        oDatatype = nullptr;
+      } else if (object is NamedNode) {
+        oType = 1;
+        oVal = object.value.toNativeUtf8(allocator: arena);
+        oLang = nullptr;
+        oDatatype = nullptr;
+      } else if (object is BlankNode) {
+        oType = 2;
+        oVal = object.value.toNativeUtf8(allocator: arena);
+        oLang = nullptr;
+        oDatatype = nullptr;
+      } else if (object is Literal) {
+        oType = 3;
+        oVal = object.value.toNativeUtf8(allocator: arena);
+        oLang = object.language != null
+            ? object.language!.toNativeUtf8(allocator: arena)
+            : nullptr;
+        oDatatype = object.language == null
+            ? object.datatype.value.toNativeUtf8(allocator: arena)
+            : nullptr;
+      } else if (object is Triple) {
+        oType = 4;
+        oVal = object.value.toNativeUtf8(allocator: arena);
+        oLang = nullptr;
+        oDatatype = nullptr;
+      } else {
+        throw ArgumentError('Unsupported object type: ${object.runtimeType}');
+      }
+
+      final int gType;
+      final Pointer<Utf8> gVal;
+      if (graphName == null) {
+        gType = -1;
+        gVal = nullptr;
+      } else if (graphName is DefaultGraph) {
+        gType = 0;
+        gVal = nullptr;
+      } else if (graphName is NamedGraph) {
+        gType = 1;
+        gVal = graphName.name.value.toNativeUtf8(allocator: arena);
+      } else {
+        throw ArgumentError('Unsupported graph name type: ${graphName.runtimeType}');
+      }
+
+      final resPtr = _storeQuadsForPattern(
+        _ptr,
+        sType,
+        sVal,
+        pVal,
+        oType,
+        oVal,
+        oLang,
+        oDatatype,
+        gType,
+        gVal,
+      );
+
+      if (resPtr.address == 0) {
+        throw const RdfParseException('Lookup operation failed to return a result.');
+      }
+
+      try {
+        final resStr = resPtr.toDartString();
+        final decoded = jsonDecode(resStr) as Map<String, dynamic>;
+        if (decoded['type'] == 'error') {
+          throw RdfParseException(decoded['message'] as String);
+        }
+
+        final quadsList = decoded['quads'] as List;
+        return quadsList.map((q) {
+          final qMap = q as Map<String, dynamic>;
+          final s = parseTermFromJson(qMap['subject'] as Map<String, dynamic>);
+          final p = parseTermFromJson(qMap['predicate'] as Map<String, dynamic>) as NamedNode;
+          final o = parseTermFromJson(qMap['object'] as Map<String, dynamic>);
+          final gJson = qMap['graph'] as Map<String, dynamic>;
+          final GraphName g;
+          if (gJson['type'] == 'default') {
+            g = const DefaultGraph();
+          } else if (gJson['type'] == 'uri') {
+            g = NamedGraph(NamedNode(gJson['value'] as String));
+          } else if (gJson['type'] == 'bnode') {
+            g = NamedGraph(NamedNode('_:${gJson['value'] as String}'));
+          } else {
+            g = const DefaultGraph();
+          }
+          return Quad(s, p, o, g);
+        }).toSet();
+      } finally {
+        _freeString(resPtr);
+      }
+    });
   }
 
   /// Frees the underlying Rust Store object.
