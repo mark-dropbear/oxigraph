@@ -1,5 +1,8 @@
 import 'dart:ffi';
 import 'package:ffi/ffi.dart';
+import 'package:file/file.dart';
+import 'package:file/local.dart';
+import 'package:path/path.dart' as p;
 
 // FFI signatures linked to the native library
 @Native<Pointer<Void> Function()>(symbol: 'oxigraph_store_new')
@@ -35,6 +38,9 @@ external int _storeRemove(
   Pointer<Utf8> o,
 );
 
+@Native<Pointer<Void> Function(Pointer<Utf8>)>(symbol: 'oxigraph_store_open')
+external Pointer<Void> _storeOpen(Pointer<Utf8> path);
+
 @Native<Uint64 Function(Pointer<Void>)>(symbol: 'oxigraph_store_len')
 external int _storeLen(Pointer<Void> store);
 
@@ -42,10 +48,35 @@ external int _storeLen(Pointer<Void> store);
 class Store {
   Pointer<Void> _ptr;
 
-  /// Creates a new in-memory Oxigraph Store.
-  Store() : _ptr = _storeNew() {
+  /// Creates a new Oxigraph Store.
+  ///
+  /// If [directory] is provided and it represents a local file system, the database is persisted on disk.
+  /// Otherwise, a temporary in-memory database is created.
+  Store([Directory? directory]) : _ptr = nullptr {
+    String? localPath;
+    if (directory != null) {
+      if (directory.fileSystem is LocalFileSystem) {
+        localPath = directory.path;
+      } else {
+        // Fall back to in-memory store for virtual filesystems (e.g. MemoryFileSystem)
+        _ptr = _storeNew();
+      }
+    }
+
+    if (_ptr == nullptr && localPath != null) {
+      final absolutePath = p.absolute(localPath);
+      final pathPtr = absolutePath.toNativeUtf8();
+      try {
+        _ptr = _storeOpen(pathPtr);
+      } finally {
+        malloc.free(pathPtr);
+      }
+    } else if (_ptr == nullptr) {
+      _ptr = _storeNew();
+    }
+
     if (_ptr.address == 0) {
-      throw StateError('Failed to create Oxigraph store');
+      throw StateError('Failed to create/open Oxigraph store');
     }
   }
 

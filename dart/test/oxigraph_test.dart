@@ -1,3 +1,5 @@
+import 'package:file/local.dart';
+import 'package:file/memory.dart';
 import 'package:oxigraph/oxigraph.dart';
 import 'package:test/test.dart';
 
@@ -58,6 +60,60 @@ void main() {
         () => store.insert('invalid-uri', 'http://example.com/p', 'http://example.com/o'),
         throwsArgumentError,
       );
+    });
+
+    test('on-disk persistence holds data across store instances with LocalFileSystem', () {
+      final fs = const LocalFileSystem();
+      final tempDir = fs.systemTempDirectory.createTempSync('oxigraph_test_');
+      try {
+        // Open store using LocalFileSystem Directory object, write, and close
+        final writeStore = Store(tempDir);
+        writeStore.insert(
+          'http://example.com/s',
+          'http://example.com/p',
+          'http://example.com/o',
+        );
+        expect(writeStore.length, 1);
+        writeStore.close();
+
+        // Re-open store from same Directory object
+        final readStore = Store(tempDir);
+        expect(readStore.length, 1);
+        expect(
+          readStore.contains(
+            'http://example.com/s',
+            'http://example.com/p',
+            'http://example.com/o',
+          ),
+          isTrue,
+        );
+        readStore.close();
+      } finally {
+        tempDir.deleteSync(recursive: true);
+      }
+    });
+
+    test('Store falls back to in-memory when using MemoryFileSystem', () {
+      final fs = MemoryFileSystem();
+      final tempDir = fs.directory('/virtual/db');
+
+      // Since it's MemoryFileSystem, this resolves to an in-memory Store under the hood.
+      final store1 = Store(tempDir);
+      store1.insert(
+        'http://example.com/s',
+        'http://example.com/p',
+        'http://example.com/o',
+      );
+      expect(store1.length, 1);
+      expect(
+        store1.contains(
+          'http://example.com/s',
+          'http://example.com/p',
+          'http://example.com/o',
+        ),
+        isTrue,
+      );
+      store1.close();
     });
   });
 }
