@@ -169,7 +169,15 @@ class Store {
   /// Whether the store is read-only.
   final bool readOnly;
 
-  Store._internal(this._ptr, {required this.readOnly});
+  static final Finalizer<Pointer<Void>> _finalizer = Finalizer((ptr) {
+    if (ptr.address != 0) {
+      _storeFree(ptr);
+    }
+  });
+
+  Store._internal(this._ptr, {required this.readOnly}) {
+    _finalizer.attach(this, _ptr, detach: this);
+  }
 
   /// Creates a new Oxigraph Store.
   ///
@@ -244,71 +252,18 @@ class Store {
     if (_ptr.address == 0) throw StateError('Store is closed');
     if (readOnly) throw StateError('Cannot modify a read-only store');
     using((Arena arena) {
-      final int sType;
-      if (subject is NamedNode) {
-        sType = 1;
-      } else if (subject is BlankNode) {
-        sType = 2;
-      } else {
-        throw ArgumentError('Subject must be a NamedNode or BlankNode');
-      }
-
-      final int oType;
-      if (object is NamedNode) {
-        oType = 1;
-      } else if (object is BlankNode) {
-        oType = 2;
-      } else if (object is Literal) {
-        oType = 3;
-      } else if (object is Triple) {
-        oType = 4;
-      } else {
-        throw ArgumentError('Unsupported object type: ${object.runtimeType}');
-      }
-
-      final int gType;
-      if (graphName is DefaultGraph) {
-        gType = 0;
-      } else if (graphName is NamedGraph) {
-        gType = 1;
-      } else {
-        throw ArgumentError('Unsupported graph name type: ${graphName.runtimeType}');
-      }
-
-      final sValPtr = subject.value.toNativeUtf8(allocator: arena);
-      final pValPtr = predicate.value.toNativeUtf8(allocator: arena);
-      final oValPtr = object.value.toNativeUtf8(allocator: arena);
-
-      final Pointer<Utf8> oLangPtr;
-      final Pointer<Utf8> oDatatypePtr;
-      if (object is Literal) {
-        oLangPtr = object.language != null
-            ? object.language!.toNativeUtf8(allocator: arena)
-            : nullptr;
-        oDatatypePtr = object.datatype.value.toNativeUtf8(allocator: arena);
-      } else {
-        oLangPtr = nullptr;
-        oDatatypePtr = nullptr;
-      }
-
-      final Pointer<Utf8> gValPtr;
-      if (graphName is NamedGraph) {
-        gValPtr = graphName.name.value.toNativeUtf8(allocator: arena);
-      } else {
-        gValPtr = nullptr;
-      }
-
+      final sq = _serializeQuad(subject, predicate, object, graphName, arena);
       final res = _storeInsert(
         _ptr,
-        sType,
-        sValPtr,
-        pValPtr,
-        oType,
-        oValPtr,
-        oLangPtr,
-        oDatatypePtr,
-        gType,
-        gValPtr,
+        sq.sType,
+        sq.sVal,
+        sq.pVal,
+        sq.oType,
+        sq.oVal,
+        sq.oLang,
+        sq.oDatatype,
+        sq.gType,
+        sq.gVal,
       );
       if (res != 0) {
         throw ArgumentError('Failed to insert quad (error code $res).');
@@ -325,71 +280,18 @@ class Store {
   ]) {
     if (_ptr.address == 0) throw StateError('Store is closed');
     return using((Arena arena) {
-      final int sType;
-      if (subject is NamedNode) {
-        sType = 1;
-      } else if (subject is BlankNode) {
-        sType = 2;
-      } else {
-        throw ArgumentError('Subject must be a NamedNode or BlankNode');
-      }
-
-      final int oType;
-      if (object is NamedNode) {
-        oType = 1;
-      } else if (object is BlankNode) {
-        oType = 2;
-      } else if (object is Literal) {
-        oType = 3;
-      } else if (object is Triple) {
-        oType = 4;
-      } else {
-        throw ArgumentError('Unsupported object type: ${object.runtimeType}');
-      }
-
-      final int gType;
-      if (graphName is DefaultGraph) {
-        gType = 0;
-      } else if (graphName is NamedGraph) {
-        gType = 1;
-      } else {
-        throw ArgumentError('Unsupported graph name type: ${graphName.runtimeType}');
-      }
-
-      final sValPtr = subject.value.toNativeUtf8(allocator: arena);
-      final pValPtr = predicate.value.toNativeUtf8(allocator: arena);
-      final oValPtr = object.value.toNativeUtf8(allocator: arena);
-
-      final Pointer<Utf8> oLangPtr;
-      final Pointer<Utf8> oDatatypePtr;
-      if (object is Literal) {
-        oLangPtr = object.language != null
-            ? object.language!.toNativeUtf8(allocator: arena)
-            : nullptr;
-        oDatatypePtr = object.datatype.value.toNativeUtf8(allocator: arena);
-      } else {
-        oLangPtr = nullptr;
-        oDatatypePtr = nullptr;
-      }
-
-      final Pointer<Utf8> gValPtr;
-      if (graphName is NamedGraph) {
-        gValPtr = graphName.name.value.toNativeUtf8(allocator: arena);
-      } else {
-        gValPtr = nullptr;
-      }
-
+      final sq = _serializeQuad(subject, predicate, object, graphName, arena);
       final res = _storeContains(
         _ptr,
-        sType,
-        sValPtr,
-        pValPtr,
-        oType,
-        oValPtr,
-        oLangPtr,
-        oDatatypePtr,
-        gType,
-        gValPtr,
+        sq.sType,
+        sq.sVal,
+        sq.pVal,
+        sq.oType,
+        sq.oVal,
+        sq.oLang,
+        sq.oDatatype,
+        sq.gType,
+        sq.gVal,
       );
       return res == 1;
     });
@@ -410,71 +312,18 @@ class Store {
     if (_ptr.address == 0) throw StateError('Store is closed');
     if (readOnly) throw StateError('Cannot modify a read-only store');
     using((Arena arena) {
-      final int sType;
-      if (subject is NamedNode) {
-        sType = 1;
-      } else if (subject is BlankNode) {
-        sType = 2;
-      } else {
-        throw ArgumentError('Subject must be a NamedNode or BlankNode');
-      }
-
-      final int oType;
-      if (object is NamedNode) {
-        oType = 1;
-      } else if (object is BlankNode) {
-        oType = 2;
-      } else if (object is Literal) {
-        oType = 3;
-      } else if (object is Triple) {
-        oType = 4;
-      } else {
-        throw ArgumentError('Unsupported object type: ${object.runtimeType}');
-      }
-
-      final int gType;
-      if (graphName is DefaultGraph) {
-        gType = 0;
-      } else if (graphName is NamedGraph) {
-        gType = 1;
-      } else {
-        throw ArgumentError('Unsupported graph name type: ${graphName.runtimeType}');
-      }
-
-      final sValPtr = subject.value.toNativeUtf8(allocator: arena);
-      final pValPtr = predicate.value.toNativeUtf8(allocator: arena);
-      final oValPtr = object.value.toNativeUtf8(allocator: arena);
-
-      final Pointer<Utf8> oLangPtr;
-      final Pointer<Utf8> oDatatypePtr;
-      if (object is Literal) {
-        oLangPtr = object.language != null
-            ? object.language!.toNativeUtf8(allocator: arena)
-            : nullptr;
-        oDatatypePtr = object.datatype.value.toNativeUtf8(allocator: arena);
-      } else {
-        oLangPtr = nullptr;
-        oDatatypePtr = nullptr;
-      }
-
-      final Pointer<Utf8> gValPtr;
-      if (graphName is NamedGraph) {
-        gValPtr = graphName.name.value.toNativeUtf8(allocator: arena);
-      } else {
-        gValPtr = nullptr;
-      }
-
+      final sq = _serializeQuad(subject, predicate, object, graphName, arena);
       final res = _storeRemove(
         _ptr,
-        sType,
-        sValPtr,
-        pValPtr,
-        oType,
-        oValPtr,
-        oLangPtr,
-        oDatatypePtr,
-        gType,
-        gValPtr,
+        sq.sType,
+        sq.sVal,
+        sq.pVal,
+        sq.oType,
+        sq.oVal,
+        sq.oLang,
+        sq.oDatatype,
+        sq.gType,
+        sq.gVal,
       );
       if (res != 0) {
         throw ArgumentError('Failed to remove quad (error code $res).');
@@ -640,14 +489,110 @@ class Store {
   int get length {
     if (_ptr.address == 0) throw StateError('Store is closed');
     return _storeLen(_ptr);
-  }
-
-  /// Frees the underlying Rust Store object.
+  }  /// Frees the underlying Rust Store object.
   void close() {
     if (_ptr.address != 0) {
+      _finalizer.detach(this);
       _storeFree(_ptr);
       _ptr = nullptr;
     }
   }
 }
 
+class _SerializedQuad {
+  final int sType;
+  final Pointer<Utf8> sVal;
+  final Pointer<Utf8> pVal;
+  final int oType;
+  final Pointer<Utf8> oVal;
+  final Pointer<Utf8> oLang;
+  final Pointer<Utf8> oDatatype;
+  final int gType;
+  final Pointer<Utf8> gVal;
+
+  _SerializedQuad(
+    this.sType,
+    this.sVal,
+    this.pVal,
+    this.oType,
+    this.oVal,
+    this.oLang,
+    this.oDatatype,
+    this.gType,
+    this.gVal,
+  );
+}
+
+_SerializedQuad _serializeQuad(
+  Term subject,
+  NamedNode predicate,
+  Term object,
+  GraphName graphName,
+  Arena arena,
+) {
+  final int sType;
+  if (subject is NamedNode) {
+    sType = 1;
+  } else if (subject is BlankNode) {
+    sType = 2;
+  } else {
+    throw ArgumentError('Subject must be a NamedNode or BlankNode');
+  }
+
+  final int oType;
+  if (object is NamedNode) {
+    oType = 1;
+  } else if (object is BlankNode) {
+    oType = 2;
+  } else if (object is Literal) {
+    oType = 3;
+  } else if (object is Triple) {
+    oType = 4;
+  } else {
+    throw ArgumentError('Unsupported object type: ${object.runtimeType}');
+  }
+
+  final int gType;
+  if (graphName is DefaultGraph) {
+    gType = 0;
+  } else if (graphName is NamedGraph) {
+    gType = 1;
+  } else {
+    throw ArgumentError('Unsupported graph name type: ${graphName.runtimeType}');
+  }
+
+  final sValPtr = subject.value.toNativeUtf8(allocator: arena);
+  final pValPtr = predicate.value.toNativeUtf8(allocator: arena);
+  final oValPtr = object.value.toNativeUtf8(allocator: arena);
+
+  final Pointer<Utf8> oLangPtr;
+  final Pointer<Utf8> oDatatypePtr;
+  if (object is Literal) {
+    oLangPtr = object.language != null
+        ? object.language!.toNativeUtf8(allocator: arena)
+        : nullptr;
+    oDatatypePtr = object.datatype.value.toNativeUtf8(allocator: arena);
+  } else {
+    oLangPtr = nullptr;
+    oDatatypePtr = nullptr;
+  }
+
+  final Pointer<Utf8> gValPtr;
+  if (graphName is NamedGraph) {
+    gValPtr = graphName.name.value.toNativeUtf8(allocator: arena);
+  } else {
+    gValPtr = nullptr;
+  }
+
+  return _SerializedQuad(
+    sType,
+    sValPtr,
+    pValPtr,
+    oType,
+    oValPtr,
+    oLangPtr,
+    oDatatypePtr,
+    gType,
+    gValPtr,
+  );
+}
