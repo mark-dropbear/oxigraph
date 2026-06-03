@@ -6,23 +6,26 @@ use oxigraph::model::{NamedNode, Quad, GraphName, Literal, NamedOrBlankNode, Ter
 
 #[unsafe(no_mangle)]
 pub extern "C" fn oxigraph_store_new() -> *mut Store {
-    if let Ok(store) = Store::new() {
-        Box::into_raw(Box::new(store))
-    } else {
-        std::ptr::null_mut()
-    }
+    std::panic::catch_unwind(|| {
+        if let Ok(store) = Store::new() {
+            Box::into_raw(Box::new(store))
+        } else {
+            std::ptr::null_mut()
+        }
+    }).unwrap_or(std::ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_free(store: *mut Store) {
-    if !store.is_null() {
-        unsafe {
-            drop(Box::from_raw(store));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        if !store.is_null() {
+            unsafe {
+                drop(Box::from_raw(store));
+            }
         }
-    }
+    }));
 }
 
-#[unsafe(no_mangle)]
 unsafe fn build_subject(s_type: i32, s_val: *const c_char) -> Result<NamedOrBlankNode, String> {
     if s_val.is_null() {
         return Err("Subject value is null".to_string());
@@ -128,6 +131,52 @@ unsafe fn build_graph_name(g_type: i32, g_val: *const c_char) -> Result<GraphNam
     }
 }
 
+unsafe fn build_quad(
+    s_type: i32,
+    s_val: *const c_char,
+    p_val: *const c_char,
+    o_type: i32,
+    o_val: *const c_char,
+    o_lang: *const c_char,
+    o_datatype: *const c_char,
+    g_type: i32,
+    g_val: *const c_char,
+) -> Result<Quad, i32> {
+    let s = unsafe { build_subject(s_type, s_val) }.map_err(|_| -1)?;
+    let p = unsafe { build_predicate(p_val) }.map_err(|_| -2)?;
+    let o = unsafe { build_object(o_type, o_val, o_lang, o_datatype) }.map_err(|_| -3)?;
+    let g = unsafe { build_graph_name(g_type, g_val) }.map_err(|_| -5)?;
+    Ok(Quad::new(s, p, o, g))
+}
+
+fn to_c_string(s: String) -> *mut c_char {
+    match std::ffi::CString::new(s) {
+        Ok(c_str) => c_str.into_raw(),
+        Err(_) => {
+            let fallback = serde_json::json!({
+                "type": "error",
+                "message": "Internal error: FFI result string contained a null byte"
+            });
+            std::ffi::CString::new(fallback.to_string())
+                .unwrap_or_else(|_| {
+                    std::ffi::CString::new("{\"type\":\"error\",\"message\":\"fatal string conversion error\"}").unwrap()
+                })
+                .into_raw()
+        }
+    }
+}
+
+fn handle_result(res: Result<serde_json::Value, String>) -> *mut c_char {
+    let json_val = match res {
+        Ok(val) => val,
+        Err(err_msg) => serde_json::json!({
+            "type": "error",
+            "message": err_msg
+        }),
+    };
+    to_c_string(json_val.to_string())
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_insert(
     store: *mut Store,
@@ -141,34 +190,24 @@ pub unsafe extern "C" fn oxigraph_store_insert(
     g_type: i32,
     g_val: *const c_char,
 ) -> i32 {
-    if store.is_null() {
-        return -4;
-    }
-    let store = unsafe { &*store };
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        if store.is_null() {
+            return -4;
+        }
+        let store = unsafe { &*store };
 
-    let s = match unsafe { build_subject(s_type, s_val) } {
-        Ok(val) => val,
-        Err(_) => return -1,
-    };
-    let p = match unsafe { build_predicate(p_val) } {
-        Ok(val) => val,
-        Err(_) => return -2,
-    };
-    let o = match unsafe { build_object(o_type, o_val, o_lang, o_datatype) } {
-        Ok(val) => val,
-        Err(_) => return -3,
-    };
-    let g = match unsafe { build_graph_name(g_type, g_val) } {
-        Ok(val) => val,
-        Err(_) => return -5,
-    };
+        let quad = match unsafe { build_quad(s_type, s_val, p_val, o_type, o_val, o_lang, o_datatype, g_type, g_val) } {
+            Ok(q) => q,
+            Err(code) => return code,
+        };
 
-    let quad = Quad::new(s, p, o, g);
-    if store.insert(quad).is_ok() {
-        0
-    } else {
-        -6
-    }
+        if store.insert(quad).is_ok() {
+            0
+        } else {
+            -6
+        }
+    }));
+    result.unwrap_or(-7)
 }
 
 #[unsafe(no_mangle)]
@@ -184,40 +223,46 @@ pub unsafe extern "C" fn oxigraph_store_contains(
     g_type: i32,
     g_val: *const c_char,
 ) -> i32 {
-    if store.is_null() {
-        return 0;
-    }
-    let store = unsafe { &*store };
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        if store.is_null() {
+            return 0;
+        }
+        let store = unsafe { &*store };
 
-    let s = unsafe { build_subject(s_type, s_val) }.ok();
-    let p = unsafe { build_predicate(p_val) }.ok();
-    let o = unsafe { build_object(o_type, o_val, o_lang, o_datatype) }.ok();
-    let g = unsafe { build_graph_name(g_type, g_val) }.ok();
+        let s = unsafe { build_subject(s_type, s_val) }.ok();
+        let p = unsafe { build_predicate(p_val) }.ok();
+        let o = unsafe { build_object(o_type, o_val, o_lang, o_datatype) }.ok();
+        let g = unsafe { build_graph_name(g_type, g_val) }.ok();
 
-    let has_match = store
-        .quads_for_pattern(
-            s.as_ref(),
-            p.as_ref(),
-            o.as_ref(),
-            g.as_ref(),
-        )
-        .next()
-        .is_some();
+        let has_match = store
+            .quads_for_pattern(
+                s.as_ref(),
+                p.as_ref(),
+                o.as_ref(),
+                g.as_ref(),
+            )
+            .next()
+            .is_some();
 
-    if has_match {
-        1
-    } else {
-        0
-    }
+        if has_match {
+            1
+        } else {
+            0
+        }
+    }));
+    result.unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_len(store: *mut Store) -> u64 {
-    if store.is_null() {
-        return 0;
-    }
-    let store = unsafe { &*store };
-    store.len().unwrap_or(0) as u64
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        if store.is_null() {
+            return 0;
+        }
+        let store = unsafe { &*store };
+        store.len().unwrap_or(0) as u64
+    }));
+    result.unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
@@ -233,66 +278,62 @@ pub unsafe extern "C" fn oxigraph_store_remove(
     g_type: i32,
     g_val: *const c_char,
 ) -> i32 {
-    if store.is_null() {
-        return -4;
-    }
-    let store = unsafe { &*store };
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        if store.is_null() {
+            return -4;
+        }
+        let store = unsafe { &*store };
 
-    let s = match unsafe { build_subject(s_type, s_val) } {
-        Ok(val) => val,
-        Err(_) => return -1,
-    };
-    let p = match unsafe { build_predicate(p_val) } {
-        Ok(val) => val,
-        Err(_) => return -2,
-    };
-    let o = match unsafe { build_object(o_type, o_val, o_lang, o_datatype) } {
-        Ok(val) => val,
-        Err(_) => return -3,
-    };
-    let g = match unsafe { build_graph_name(g_type, g_val) } {
-        Ok(val) => val,
-        Err(_) => return -5,
-    };
+        let quad = match unsafe { build_quad(s_type, s_val, p_val, o_type, o_val, o_lang, o_datatype, g_type, g_val) } {
+            Ok(q) => q,
+            Err(code) => return code,
+        };
 
-    let quad = Quad::new(s, p, o, g);
-    if store.remove(&quad).is_ok() {
-        0
-    } else {
-        -6
-    }
+        if store.remove(&quad).is_ok() {
+            0
+        } else {
+            -6
+        }
+    }));
+    result.unwrap_or(-7)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_open(path: *const c_char) -> *mut Store {
-    if path.is_null() {
-        return std::ptr::null_mut();
-    }
-    let path_str = match unsafe { CStr::from_ptr(path) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    if let Ok(store) = Store::open(path_str) {
-        Box::into_raw(Box::new(store))
-    } else {
-        std::ptr::null_mut()
-    }
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        if path.is_null() {
+            return std::ptr::null_mut();
+        }
+        let path_str = match unsafe { CStr::from_ptr(path) }.to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        if let Ok(store) = Store::open(path_str) {
+            Box::into_raw(Box::new(store))
+        } else {
+            std::ptr::null_mut()
+        }
+    }));
+    result.unwrap_or(std::ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_open_read_only(path: *const c_char) -> *mut Store {
-    if path.is_null() {
-        return std::ptr::null_mut();
-    }
-    let path_str = match unsafe { CStr::from_ptr(path) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    if let Ok(store) = Store::open_read_only(path_str) {
-        Box::into_raw(Box::new(store))
-    } else {
-        std::ptr::null_mut()
-    }
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        if path.is_null() {
+            return std::ptr::null_mut();
+        }
+        let path_str = match unsafe { CStr::from_ptr(path) }.to_str() {
+            Ok(s) => s,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        if let Ok(store) = Store::open_read_only(path_str) {
+            Box::into_raw(Box::new(store))
+        } else {
+            std::ptr::null_mut()
+        }
+    }));
+    result.unwrap_or(std::ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
@@ -300,134 +341,76 @@ pub unsafe extern "C" fn oxigraph_store_query(
     store: *mut Store,
     query_uri: *const c_char,
 ) -> *mut c_char {
-    if store.is_null() || query_uri.is_null() {
-        return std::ptr::null_mut();
-    }
-    let store = unsafe { &*store };
-    let query_str = match unsafe { CStr::from_ptr(query_uri) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return std::ptr::null_mut(),
-    };
-
-    let evaluator = oxigraph::sparql::SparqlEvaluator::new();
-    let query = match evaluator.parse_query(query_str) {
-        Ok(q) => q,
-        Err(e) => {
-            let err_json = serde_json::json!({
-                "type": "error",
-                "message": format!("Syntax error: {}", e)
-            });
-            return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        if store.is_null() || query_uri.is_null() {
+            return Err("Null pointer argument passed".to_string());
         }
-    };
+        let store = unsafe { &*store };
+        let query_str = unsafe { CStr::from_ptr(query_uri) }
+            .to_str()
+            .map_err(|e| format!("Invalid UTF-8 string for query: {}", e))?;
 
-    let results = match query.on_store(store).execute() {
-        Ok(r) => r,
-        Err(e) => {
-            let err_json = serde_json::json!({
-                "type": "error",
-                "message": format!("Evaluation error: {}", e)
-            });
-            return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
-        }
-    };
+        let evaluator = oxigraph::sparql::SparqlEvaluator::new();
+        let query = evaluator.parse_query(query_str)
+            .map_err(|e| format!("Syntax error: {}", e))?;
 
-    let payload = match results {
-        oxigraph::sparql::QueryResults::Boolean(b) => {
-            let mut buf = Vec::new();
-            if oxigraph::sparql::results::QueryResultsSerializer::from_format(
-                oxigraph::sparql::results::QueryResultsFormat::Json,
-            )
-            .serialize_boolean_to_writer(&mut buf, b)
-            .is_ok()
-            {
-                serde_json::json!({
+        let results = query.on_store(store).execute()
+            .map_err(|e| format!("Evaluation error: {}", e))?;
+
+        match results {
+            oxigraph::sparql::QueryResults::Boolean(b) => {
+                let mut buf = Vec::new();
+                oxigraph::sparql::results::QueryResultsSerializer::from_format(
+                    oxigraph::sparql::results::QueryResultsFormat::Json,
+                )
+                .serialize_boolean_to_writer(&mut buf, b)
+                .map_err(|e| format!("Failed to serialize boolean result: {}", e))?;
+
+                Ok(serde_json::json!({
                     "type": "boolean",
-                    "result": String::from_utf8_lossy(&buf)
-                })
-            } else {
-                serde_json::json!({
-                    "type": "error",
-                    "message": "Failed to serialize boolean result"
-                })
+                    "result": String::from_utf8_lossy(&buf).into_owned()
+                }))
             }
-        }
-        oxigraph::sparql::QueryResults::Solutions(solutions) => {
-            let mut buf = Vec::new();
-            let vars = solutions.variables().to_vec();
-            let mut serializer = match oxigraph::sparql::results::QueryResultsSerializer::from_format(
-                oxigraph::sparql::results::QueryResultsFormat::Json,
-            )
-            .serialize_solutions_to_writer(&mut buf, vars)
-            {
-                Ok(s) => s,
-                Err(_) => {
-                    return std::ffi::CString::new(
-                        serde_json::json!({
-                            "type": "error",
-                            "message": "Failed to initialize serializer"
-                        })
-                        .to_string(),
-                    )
-                    .unwrap()
-                    .into_raw();
-                }
-            };
-            let mut err = false;
-            for solution in solutions {
-                if let Ok(sol) = solution {
-                    if serializer.serialize(&sol).is_err() {
-                        err = true;
-                        break;
-                    }
-                } else {
-                    err = true;
-                    break;
-                }
-            }
-            if !err && serializer.finish().is_ok() {
-                serde_json::json!({
-                    "type": "solutions",
-                    "result": String::from_utf8_lossy(&buf)
-                })
-            } else {
-                serde_json::json!({
-                    "type": "error",
-                    "message": "Failed to serialize solutions"
-                })
-            }
-        }
-        oxigraph::sparql::QueryResults::Graph(triples) => {
-            let mut buf = Vec::new();
-            let mut serializer = oxigraph::io::RdfSerializer::from_format(oxigraph::io::RdfFormat::NTriples)
-                .for_writer(&mut buf);
-            let mut err = false;
-            for triple in triples {
-                if let Ok(t) = triple {
-                    if serializer.serialize_triple(&t).is_err() {
-                        err = true;
-                        break;
-                    }
-                } else {
-                    err = true;
-                    break;
-                }
-            }
-            if !err && serializer.finish().is_ok() {
-                serde_json::json!({
-                    "type": "graph",
-                    "result": String::from_utf8_lossy(&buf)
-                })
-            } else {
-                serde_json::json!({
-                    "type": "error",
-                    "message": "Failed to serialize graph"
-                })
-            }
-        }
-    };
+            oxigraph::sparql::QueryResults::Solutions(solutions) => {
+                let mut buf = Vec::new();
+                let vars = solutions.variables().to_vec();
+                let mut serializer = oxigraph::sparql::results::QueryResultsSerializer::from_format(
+                    oxigraph::sparql::results::QueryResultsFormat::Json,
+                )
+                .serialize_solutions_to_writer(&mut buf, vars)
+                .map_err(|e| format!("Failed to initialize serializer: {}", e))?;
 
-    std::ffi::CString::new(payload.to_string()).unwrap().into_raw()
+                for solution in solutions {
+                    let sol = solution.map_err(|e| format!("Failed to retrieve solution: {}", e))?;
+                    serializer.serialize(&sol)
+                        .map_err(|e| format!("Failed to serialize solution: {}", e))?;
+                }
+                serializer.finish().map_err(|e| format!("Failed to finish serialization: {}", e))?;
+
+                Ok(serde_json::json!({
+                    "type": "solutions",
+                    "result": String::from_utf8_lossy(&buf).into_owned()
+                }))
+            }
+            oxigraph::sparql::QueryResults::Graph(triples) => {
+                let mut buf = Vec::new();
+                let mut serializer = oxigraph::io::RdfSerializer::from_format(oxigraph::io::RdfFormat::NTriples)
+                    .for_writer(&mut buf);
+                for triple in triples {
+                    let t = triple.map_err(|e| format!("Failed to retrieve triple: {}", e))?;
+                    serializer.serialize_triple(&t)
+                        .map_err(|e| format!("Failed to serialize triple: {}", e))?;
+                }
+                serializer.finish().map_err(|e| format!("Failed to finish serialization: {}", e))?;
+
+                Ok(serde_json::json!({
+                    "type": "graph",
+                    "result": String::from_utf8_lossy(&buf).into_owned()
+                }))
+            }
+        }
+    }));
+    handle_result(result.unwrap_or_else(|_| Err("Rust panicked during execution".to_string())))
 }
 
 #[unsafe(no_mangle)]
@@ -435,38 +418,27 @@ pub unsafe extern "C" fn oxigraph_store_update(
     store: *mut Store,
     update_uri: *const c_char,
 ) -> *mut c_char {
-    if store.is_null() || update_uri.is_null() {
-        return std::ptr::null_mut();
-    }
-    let store = unsafe { &*store };
-    let update_str = match unsafe { CStr::from_ptr(update_uri) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return std::ptr::null_mut(),
-    };
-
-    let evaluator = oxigraph::sparql::SparqlEvaluator::new();
-    let prepared = match evaluator.parse_update(update_str) {
-        Ok(u) => u,
-        Err(e) => {
-            let err_json = serde_json::json!({
-                "type": "error",
-                "message": format!("Syntax error: {}", e)
-            });
-            return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        if store.is_null() || update_uri.is_null() {
+            return Err("Null pointer argument passed".to_string());
         }
-    };
+        let store = unsafe { &*store };
+        let update_str = unsafe { CStr::from_ptr(update_uri) }
+            .to_str()
+            .map_err(|e| format!("Invalid UTF-8 string for update: {}", e))?;
 
-    let payload = match prepared.on_store(store).execute() {
-        Ok(_) => serde_json::json!({
+        let evaluator = oxigraph::sparql::SparqlEvaluator::new();
+        let prepared = evaluator.parse_update(update_str)
+            .map_err(|e| format!("Syntax error: {}", e))?;
+
+        prepared.on_store(store).execute()
+            .map_err(|e| format!("Evaluation error: {}", e))?;
+
+        Ok(serde_json::json!({
             "type": "success"
-        }),
-        Err(e) => serde_json::json!({
-            "type": "error",
-            "message": format!("Evaluation error: {}", e)
-        }),
-    };
-
-    std::ffi::CString::new(payload.to_string()).unwrap().into_raw()
+        }))
+    }));
+    handle_result(result.unwrap_or_else(|_| Err("Rust panicked during execution".to_string())))
 }
 
 fn parse_format(format: &str) -> Option<oxigraph::io::RdfFormat> {
@@ -493,113 +465,61 @@ pub unsafe extern "C" fn oxigraph_store_load(
     base_iri: *const c_char,
     graph_name: *const c_char,
 ) -> *mut c_char {
-    if store.is_null() || data_or_path.is_null() || format_str.is_null() {
-        let err_json = serde_json::json!({
-            "type": "error",
-            "message": "Null pointer argument passed"
-        });
-        return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
-    }
-    let store = unsafe { &*store };
-    let data_or_path = match unsafe { CStr::from_ptr(data_or_path) }.to_str() {
-        Ok(s) => s,
-        Err(_) => {
-            let err_json = serde_json::json!({
-                "type": "error",
-                "message": "Invalid UTF-8 string for data/path"
-            });
-            return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        if store.is_null() || data_or_path.is_null() || format_str.is_null() {
+            return Err("Null pointer argument passed".to_string());
         }
-    };
-    let format_raw = match unsafe { CStr::from_ptr(format_str) }.to_str() {
-        Ok(s) => s,
-        Err(_) => {
-            let err_json = serde_json::json!({
-                "type": "error",
-                "message": "Invalid UTF-8 string for format"
-            });
-            return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
-        }
-    };
-    let format = match parse_format(format_raw) {
-        Some(f) => f,
-        None => {
-            let err_json = serde_json::json!({
-                "type": "error",
-                "message": format!("Unsupported RDF format: {}", format_raw)
-            });
-            return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
-        }
-    };
+        let store = unsafe { &*store };
+        let data_or_path = unsafe { CStr::from_ptr(data_or_path) }
+            .to_str()
+            .map_err(|e| format!("Invalid UTF-8 string for data/path: {}", e))?;
+        let format_raw = unsafe { CStr::from_ptr(format_str) }
+            .to_str()
+            .map_err(|e| format!("Invalid UTF-8 string for format: {}", e))?;
 
-    let mut parser = oxigraph::io::RdfParser::from_format(format);
+        let format = parse_format(format_raw)
+            .ok_or_else(|| format!("Unsupported RDF format: {}", format_raw))?;
 
-    if !base_iri.is_null() {
-        if let Ok(base_str) = unsafe { CStr::from_ptr(base_iri) }.to_str() {
-            if !base_str.is_empty() {
-                match parser.with_base_iri(base_str) {
-                    Ok(p) => parser = p,
-                    Err(e) => {
-                        let err_json = serde_json::json!({
-                            "type": "error",
-                            "message": format!("Invalid base IRI: {}", e)
-                        });
-                        return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
+        let mut parser = oxigraph::io::RdfParser::from_format(format);
+
+        if !base_iri.is_null() {
+            if let Ok(base_str) = unsafe { CStr::from_ptr(base_iri) }.to_str() {
+                if !base_str.is_empty() {
+                    parser = parser.with_base_iri(base_str)
+                        .map_err(|e| format!("Invalid base IRI: {}", e))?;
+                }
+            }
+        }
+
+        if !graph_name.is_null() {
+            if let Ok(graph_str) = unsafe { CStr::from_ptr(graph_name) }.to_str() {
+                if !graph_str.is_empty() {
+                    if graph_str == "default" {
+                        parser = parser.with_default_graph(oxigraph::model::GraphName::DefaultGraph);
+                    } else {
+                        let named = oxigraph::model::NamedNode::new(graph_str.to_string())
+                            .map_err(|e| format!("Invalid graph name IRI: {}", e))?;
+                        parser = parser.with_default_graph(named);
                     }
                 }
             }
         }
-    }
 
-    if !graph_name.is_null() {
-        if let Ok(graph_str) = unsafe { CStr::from_ptr(graph_name) }.to_str() {
-            if !graph_str.is_empty() {
-                if graph_str == "default" {
-                    parser = parser.with_default_graph(oxigraph::model::GraphName::DefaultGraph);
-                } else {
-                    match oxigraph::model::NamedNode::new(graph_str.to_string()) {
-                        Ok(named) => {
-                            parser = parser.with_default_graph(named);
-                        }
-                        Err(e) => {
-                            let err_json = serde_json::json!({
-                                "type": "error",
-                                "message": format!("Invalid graph name IRI: {}", e)
-                            });
-                            return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
-                        }
-                    }
-                }
-            }
+        if is_file != 0 {
+            let file = std::fs::File::open(data_or_path)
+                .map_err(|e| format!("Failed to open file: {}", e))?;
+            store.load_from_reader(parser, file)
+                .map_err(|e| format!("Loader error: {}", e))?;
+        } else {
+            store.load_from_slice(parser, data_or_path)
+                .map_err(|e| format!("Loader error: {}", e))?;
         }
-    }
 
-    let load_res = if is_file != 0 {
-        match std::fs::File::open(data_or_path) {
-            Ok(file) => store.load_from_reader(parser, file),
-            Err(e) => {
-                let err_json = serde_json::json!({
-                    "type": "error",
-                    "message": format!("Failed to open file: {}", e)
-                });
-                return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
-            }
-        }
-    } else {
-        store.load_from_slice(parser, data_or_path)
-    };
-
-    let payload = match load_res {
-        Ok(_) => serde_json::json!({
+        Ok(serde_json::json!({
             "type": "success"
-        }),
-        Err(e) => serde_json::json!({
-            "type": "error",
-            "message": format!("Loader error: {}", e)
-        }),
-    };
-
-    std::ffi::CString::new(payload.to_string()).unwrap().into_raw()
+        }))
+    }));
+    handle_result(result.unwrap_or_else(|_| Err("Rust panicked during execution".to_string())))
 }
 
 #[unsafe(no_mangle)]
@@ -608,91 +528,61 @@ pub unsafe extern "C" fn oxigraph_store_dump(
     format_str: *const c_char,
     graph_name: *const c_char,
 ) -> *mut c_char {
-    if store.is_null() || format_str.is_null() {
-        return std::ptr::null_mut();
-    }
-    let store = unsafe { &*store };
-    let format_raw = match unsafe { CStr::from_ptr(format_str) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return std::ptr::null_mut(),
-    };
-    let format = match parse_format(format_raw) {
-        Some(f) => f,
-        None => {
-            let err_json = serde_json::json!({
-                "type": "error",
-                "message": format!("Unsupported RDF format: {}", format_raw)
-            });
-            return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        if store.is_null() || format_str.is_null() {
+            return Err("Null pointer argument passed".to_string());
         }
-    };
+        let store = unsafe { &*store };
+        let format_raw = unsafe { CStr::from_ptr(format_str) }
+            .to_str()
+            .map_err(|e| format!("Invalid UTF-8 string for format: {}", e))?;
+        let format = parse_format(format_raw)
+            .ok_or_else(|| format!("Unsupported RDF format: {}", format_raw))?;
 
-    let serializer = oxigraph::io::RdfSerializer::from_format(format);
+        let serializer = oxigraph::io::RdfSerializer::from_format(format);
 
-    let mut buf = Vec::new();
-    let dump_res = if !graph_name.is_null() {
-        if let Ok(graph_str) = unsafe { CStr::from_ptr(graph_name) }.to_str() {
-            if !graph_str.is_empty() {
-                let from_graph = if graph_str == "default" {
-                    oxigraph::model::GraphName::DefaultGraph
+        let mut buf = Vec::new();
+        if !graph_name.is_null() {
+            if let Ok(graph_str) = unsafe { CStr::from_ptr(graph_name) }.to_str() {
+                if !graph_str.is_empty() {
+                    let from_graph = if graph_str == "default" {
+                        oxigraph::model::GraphName::DefaultGraph
+                    } else {
+                        let named = oxigraph::model::NamedNode::new(graph_str.to_string())
+                            .map_err(|e| format!("Invalid graph name IRI: {}", e))?;
+                        oxigraph::model::GraphName::NamedNode(named)
+                    };
+                    store.dump_graph_to_writer(&from_graph, serializer, &mut buf)
+                        .map_err(|e| format!("Serializer error: {}", e))?;
+                } else if !serializer.format().supports_datasets() {
+                    store.dump_graph_to_writer(&oxigraph::model::GraphName::DefaultGraph, serializer, &mut buf)
+                        .map_err(|e| format!("Serializer error: {}", e))?;
                 } else {
-                    match oxigraph::model::NamedNode::new(graph_str.to_string()) {
-                        Ok(named) => oxigraph::model::GraphName::NamedNode(named),
-                        Err(e) => {
-                            let err_json = serde_json::json!({
-                                "type": "error",
-                                "message": format!("Invalid graph name IRI: {}", e)
-                            });
-                            return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
-                        }
-                    }
-                };
-                store.dump_graph_to_writer(&from_graph, serializer, &mut buf)
-                    .map(|_| ())
-                    .map_err(|e| e.to_string())
+                    store.dump_to_writer(serializer, &mut buf)
+                        .map_err(|e| format!("Serializer error: {}", e))?;
+                }
             } else if !serializer.format().supports_datasets() {
                 store.dump_graph_to_writer(&oxigraph::model::GraphName::DefaultGraph, serializer, &mut buf)
-                    .map(|_| ())
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| format!("Serializer error: {}", e))?;
             } else {
                 store.dump_to_writer(serializer, &mut buf)
-                    .map(|_| ())
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| format!("Serializer error: {}", e))?;
             }
         } else if !serializer.format().supports_datasets() {
             store.dump_graph_to_writer(&oxigraph::model::GraphName::DefaultGraph, serializer, &mut buf)
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+                .map_err(|e| format!("Serializer error: {}", e))?;
         } else {
             store.dump_to_writer(serializer, &mut buf)
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+                .map_err(|e| format!("Serializer error: {}", e))?;
         }
-    } else if !serializer.format().supports_datasets() {
-        store.dump_graph_to_writer(&oxigraph::model::GraphName::DefaultGraph, serializer, &mut buf)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    } else {
-        store.dump_to_writer(serializer, &mut buf)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    };
 
-    let payload = match dump_res {
-        Ok(_) => {
-            let result_str = String::from_utf8_lossy(&buf).into_owned();
-            serde_json::json!({
-                "type": "success",
-                "result": result_str
-            })
-        }
-        Err(e) => serde_json::json!({
-            "type": "error",
-            "message": format!("Serializer error: {}", e)
-        }),
-    };
-
-    std::ffi::CString::new(payload.to_string()).unwrap().into_raw()
+        let result_str = String::from_utf8_lossy(&buf).into_owned();
+        Ok(serde_json::json!({
+            "type": "success",
+            "result": result_str
+        }))
+    }));
+    handle_result(result.unwrap_or_else(|_| Err("Rust panicked during execution".to_string())))
 }
 
 fn term_to_json(term: &Term) -> serde_json::Value {
@@ -770,60 +660,50 @@ pub unsafe extern "C" fn oxigraph_store_quads_for_pattern(
     g_type: i32,
     g_val: *const c_char,
 ) -> *mut c_char {
-    if store.is_null() {
-        let err_json = serde_json::json!({
-            "type": "error",
-            "message": "Store pointer is null"
-        });
-        return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
-    }
-    let store = unsafe { &*store };
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        if store.is_null() {
+            return Err("Store pointer is null".to_string());
+        }
+        let store = unsafe { &*store };
 
-    let s = unsafe { build_subject(s_type, s_val) }.ok();
-    let p = unsafe { build_predicate(p_val) }.ok();
-    let o = unsafe { build_object(o_type, o_val, o_lang, o_datatype) }.ok();
-    let g = unsafe { build_graph_name(g_type, g_val) }.ok();
+        let s = unsafe { build_subject(s_type, s_val) }.ok();
+        let p = unsafe { build_predicate(p_val) }.ok();
+        let o = unsafe { build_object(o_type, o_val, o_lang, o_datatype) }.ok();
+        let g = unsafe { build_graph_name(g_type, g_val) }.ok();
 
-    let quads_iter = store.quads_for_pattern(
-        s.as_ref(),
-        p.as_ref(),
-        o.as_ref(),
-        g.as_ref(),
-    );
+        let quads_iter = store.quads_for_pattern(
+            s.as_ref(),
+            p.as_ref(),
+            o.as_ref(),
+            g.as_ref(),
+        );
 
-    let mut json_quads = Vec::new();
-    for quad_res in quads_iter {
-        let quad = match quad_res {
-            Ok(q) => q,
-            Err(e) => {
-                let err_json = serde_json::json!({
-                    "type": "error",
-                    "message": format!("Lookup error: {}", e)
-                });
-                return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
-            }
-        };
-        json_quads.push(serde_json::json!({
-            "subject": subject_to_json(&quad.subject),
-            "predicate": term_to_json(&Term::NamedNode(quad.predicate)),
-            "object": term_to_json(&quad.object),
-            "graph": graph_name_to_json(&quad.graph_name)
-        }));
-    }
+        let mut json_quads = Vec::new();
+        for quad_res in quads_iter {
+            let quad = quad_res.map_err(|e| format!("Lookup error: {}", e))?;
+            json_quads.push(serde_json::json!({
+                "subject": subject_to_json(&quad.subject),
+                "predicate": term_to_json(&Term::NamedNode(quad.predicate.clone())),
+                "object": term_to_json(&quad.object),
+                "graph": graph_name_to_json(&quad.graph_name)
+            }));
+        }
 
-    let payload = serde_json::json!({
-        "type": "success",
-        "quads": json_quads
-    });
-
-    std::ffi::CString::new(payload.to_string()).unwrap().into_raw()
+        Ok(serde_json::json!({
+            "type": "success",
+            "quads": json_quads
+        }))
+    }));
+    handle_result(result.unwrap_or_else(|_| Err("Rust panicked during execution".to_string())))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_free_string(ptr: *mut c_char) {
-    if !ptr.is_null() {
-        unsafe {
-            drop(std::ffi::CString::from_raw(ptr));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        if !ptr.is_null() {
+            unsafe {
+                drop(std::ffi::CString::from_raw(ptr));
+            }
         }
-    }
+    }));
 }
