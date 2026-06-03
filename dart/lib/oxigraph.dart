@@ -5,6 +5,35 @@ import 'package:file/file.dart';
 import 'package:file/local.dart';
 import 'package:path/path.dart' as p;
 
+/// Supported RDF serialization and dataset formats.
+enum RdfFormat {
+  /// [N3](https://w3c.github.io/N3/spec/) format.
+  n3('n3'),
+
+  /// [N-Quads](https://www.w3.org/TR/n-quads/) dataset format.
+  nQuads('nquads'),
+
+  /// [N-Triples](https://www.w3.org/TR/n-triples/) graph format.
+  nTriples('ntriples'),
+
+  /// [RDF/XML](https://www.w3.org/TR/rdf-syntax-grammar/) graph format.
+  rdfXml('rdfxml'),
+
+  /// [TriG](https://www.w3.org/TR/trig/) dataset format.
+  trig('trig'),
+
+  /// [Turtle](https://www.w3.org/TR/turtle/) graph format.
+  turtle('turtle'),
+
+  /// [JSON-LD](https://www.w3.org/TR/json-ld/) dataset format.
+  jsonLd('jsonld');
+
+  /// The internal string value parsed by the FFI bridge.
+  final String value;
+
+  const RdfFormat(this.value);
+}
+
 // FFI signatures linked to the native library
 @Native<Pointer<Void> Function()>(symbol: 'oxigraph_store_new')
 external Pointer<Void> _storeNew();
@@ -52,6 +81,26 @@ external Pointer<Utf8> _storeQuery(Pointer<Void> store, Pointer<Utf8> query);
 @Native<Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>)>(
     symbol: 'oxigraph_store_update')
 external Pointer<Utf8> _storeUpdate(Pointer<Void> store, Pointer<Utf8> update);
+
+@Native<
+    Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>, Int32, Pointer<Utf8>,
+        Pointer<Utf8>, Pointer<Utf8>)>(symbol: 'oxigraph_store_load')
+external Pointer<Utf8> _storeLoad(
+  Pointer<Void> store,
+  Pointer<Utf8> dataOrPath,
+  int isFile,
+  Pointer<Utf8> format,
+  Pointer<Utf8> baseIri,
+  Pointer<Utf8> graphName,
+);
+
+@Native<Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>)>(
+    symbol: 'oxigraph_store_dump')
+external Pointer<Utf8> _storeDump(
+  Pointer<Void> store,
+  Pointer<Utf8> format,
+  Pointer<Utf8> graphName,
+);
 
 @Native<Void Function(Pointer<Utf8>)>(symbol: 'oxigraph_free_string')
 external void _freeString(Pointer<Utf8> ptr);
@@ -218,6 +267,101 @@ class Store {
         if (decoded['type'] == 'error') {
           throw StateError(decoded['message'] as String);
         }
+      } finally {
+        _freeString(resPtr);
+      }
+    });
+  }
+
+  /// Loads RDF data from a string into the store.
+  ///
+  /// Throws a [StateError] if loading or parsing fails.
+  void loadString(
+    String data, {
+    required RdfFormat format,
+    String? baseUri,
+    String? graphName,
+  }) {
+    if (_ptr.address == 0) throw StateError('Store is closed');
+    if (readOnly) throw StateError('Cannot modify a read-only store');
+    using((Arena arena) {
+      final dataPtr = data.toNativeUtf8(allocator: arena);
+      final formatPtr = format.value.toNativeUtf8(allocator: arena);
+      final basePtr = baseUri != null ? baseUri.toNativeUtf8(allocator: arena) : nullptr;
+      final graphPtr = graphName != null ? graphName.toNativeUtf8(allocator: arena) : nullptr;
+
+      final resPtr = _storeLoad(_ptr, dataPtr, 0, formatPtr, basePtr, graphPtr);
+      if (resPtr.address == 0) {
+        throw StateError('Load operation failed to return a result.');
+      }
+      try {
+        final resStr = resPtr.toDartString();
+        final decoded = jsonDecode(resStr) as Map<String, dynamic>;
+        if (decoded['type'] == 'error') {
+          throw StateError(decoded['message'] as String);
+        }
+      } finally {
+        _freeString(resPtr);
+      }
+    });
+  }
+
+  /// Loads RDF data from a local file path into the store.
+  ///
+  /// Throws a [StateError] if loading or parsing fails.
+  void loadFile(
+    String filePath, {
+    required RdfFormat format,
+    String? baseUri,
+    String? graphName,
+  }) {
+    if (_ptr.address == 0) throw StateError('Store is closed');
+    if (readOnly) throw StateError('Cannot modify a read-only store');
+    using((Arena arena) {
+      final pathPtr = filePath.toNativeUtf8(allocator: arena);
+      final formatPtr = format.value.toNativeUtf8(allocator: arena);
+      final basePtr = baseUri != null ? baseUri.toNativeUtf8(allocator: arena) : nullptr;
+      final graphPtr = graphName != null ? graphName.toNativeUtf8(allocator: arena) : nullptr;
+
+      final resPtr = _storeLoad(_ptr, pathPtr, 1, formatPtr, basePtr, graphPtr);
+      if (resPtr.address == 0) {
+        throw StateError('Load operation failed to return a result.');
+      }
+      try {
+        final resStr = resPtr.toDartString();
+        final decoded = jsonDecode(resStr) as Map<String, dynamic>;
+        if (decoded['type'] == 'error') {
+          throw StateError(decoded['message'] as String);
+        }
+      } finally {
+        _freeString(resPtr);
+      }
+    });
+  }
+
+  /// Dumps the store contents (or a specific graph) as a serialized string.
+  ///
+  /// Throws a [StateError] if serialization fails.
+  String dump({
+    required RdfFormat format,
+    String? graphName,
+  }) {
+    if (_ptr.address == 0) throw StateError('Store is closed');
+    return using((Arena arena) {
+      final formatPtr = format.value.toNativeUtf8(allocator: arena);
+      final graphPtr = graphName != null ? graphName.toNativeUtf8(allocator: arena) : nullptr;
+
+      final resPtr = _storeDump(_ptr, formatPtr, graphPtr);
+      if (resPtr.address == 0) {
+        throw StateError('Dump operation failed to return a result.');
+      }
+      try {
+        final resStr = resPtr.toDartString();
+        final decoded = jsonDecode(resStr) as Map<String, dynamic>;
+        if (decoded['type'] == 'error') {
+          throw StateError(decoded['message'] as String);
+        }
+        return decoded['result'] as String;
       } finally {
         _freeString(resPtr);
       }

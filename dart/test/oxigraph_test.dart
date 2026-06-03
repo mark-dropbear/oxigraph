@@ -241,5 +241,62 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test('loadString and dump works with Turtle and N-Triples', () {
+      const turtleData = '@prefix ex: <http://example.com/> .\n'
+          'ex:s ex:p ex:o .';
+
+      store.loadString(turtleData, format: RdfFormat.turtle, baseUri: 'http://example.com/');
+      expect(store.length, 1);
+      expect(
+        store.contains('http://example.com/s', 'http://example.com/p', 'http://example.com/o'),
+        isTrue,
+      );
+
+      final turtleDump = store.dump(format: RdfFormat.turtle);
+      expect(turtleDump, contains('<http://example.com/s>'));
+
+      final ntDump = store.dump(format: RdfFormat.nTriples);
+      expect(
+        ntDump.trim(),
+        equals('<http://example.com/s> <http://example.com/p> <http://example.com/o> .'),
+      );
+    });
+
+    test('loadFile loads data correctly from disk', () {
+      final fs = const LocalFileSystem();
+      final tempFile = fs.systemTempDirectory.createTempSync('oxigraph_file_test_').childFile('data.nt');
+      try {
+        tempFile.writeAsStringSync(
+          '<http://example.com/s1> <http://example.com/p1> <http://example.com/o1> .\n'
+          '<http://example.com/s2> <http://example.com/p2> <http://example.com/o2> .\n',
+        );
+
+        store.loadFile(tempFile.path, format: RdfFormat.nTriples);
+        expect(store.length, 2);
+        expect(
+          store.contains('http://example.com/s1', 'http://example.com/p1', 'http://example.com/o1'),
+          isTrue,
+        );
+        expect(
+          store.contains('http://example.com/s2', 'http://example.com/p2', 'http://example.com/o2'),
+          isTrue,
+        );
+      } finally {
+        tempFile.parent.deleteSync(recursive: true);
+      }
+    });
+
+    test('loading malformed RDF throws StateError', () {
+      expect(
+        () => store.loadString('INVALID RDF DATA', format: RdfFormat.turtle),
+        throwsStateError,
+      );
+
+      expect(
+        () => store.loadFile('/nonexistent/file/path.nt', format: RdfFormat.nTriples),
+        throwsStateError,
+      );
+    });
   });
 }
