@@ -17,6 +17,7 @@ members = [
   "lib/sparql-smith",
   "oxrocksdb-sys",
   "python",
+  "dart/native",
   "testsuite",
 ]
 resolver = "2"

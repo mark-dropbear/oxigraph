@@ -1805,6 +1805,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxigraph_dart_ffi"
+version = "0.1.0"
+dependencies = [
+ "oxigraph",
+]
+
+[[package]]
 name = "oxilangtag"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
