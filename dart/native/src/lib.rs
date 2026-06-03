@@ -328,6 +328,45 @@ pub unsafe extern "C" fn oxigraph_store_query(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn oxigraph_store_update(
+    store: *mut Store,
+    update_uri: *const c_char,
+) -> *mut c_char {
+    if store.is_null() || update_uri.is_null() {
+        return std::ptr::null_mut();
+    }
+    let store = unsafe { &*store };
+    let update_str = match unsafe { CStr::from_ptr(update_uri) }.to_str() {
+        Ok(s) => s,
+        Err(_) => return std::ptr::null_mut(),
+    };
+
+    let evaluator = oxigraph::sparql::SparqlEvaluator::new();
+    let prepared = match evaluator.parse_update(update_str) {
+        Ok(u) => u,
+        Err(e) => {
+            let err_json = serde_json::json!({
+                "type": "error",
+                "message": format!("Syntax error: {}", e)
+            });
+            return std::ffi::CString::new(err_json.to_string()).unwrap().into_raw();
+        }
+    };
+
+    let payload = match prepared.on_store(store).execute() {
+        Ok(_) => serde_json::json!({
+            "type": "success"
+        }),
+        Err(e) => serde_json::json!({
+            "type": "error",
+            "message": format!("Evaluation error: {}", e)
+        }),
+    };
+
+    std::ffi::CString::new(payload.to_string()).unwrap().into_raw()
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_free_string(ptr: *mut c_char) {
     if !ptr.is_null() {
         unsafe {

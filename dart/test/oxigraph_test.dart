@@ -152,5 +152,32 @@ void main() {
         throwsStateError,
       );
     });
+
+    test('SPARQL UPDATE inserts and deletes data', () {
+      expect(store.length, 0);
+
+      // Perform SPARQL Update to insert a triple
+      store.update(
+        'INSERT DATA { <http://example.com/s1> <http://example.com/p1> <http://example.com/o1> }',
+      );
+      expect(store.length, 1);
+      expect(
+        store.contains('http://example.com/s1', 'http://example.com/p1', 'http://example.com/o1'),
+        isTrue,
+      );
+
+      // Perform SPARQL Update to delete a triple
+      store.update(
+        'DELETE WHERE { <http://example.com/s1> ?p ?o }',
+      );
+      expect(store.length, 0);
+    });
+
+    test('SPARQL update syntax error throws StateError', () {
+      expect(
+        () => store.update('INVALID UPDATE'),
+        throwsStateError,
+      );
+    });
   });
 }

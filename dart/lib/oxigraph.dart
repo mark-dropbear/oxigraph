@@ -46,6 +46,10 @@ external Pointer<Void> _storeOpen(Pointer<Utf8> path);
     symbol: 'oxigraph_store_query')
 external Pointer<Utf8> _storeQuery(Pointer<Void> store, Pointer<Utf8> query);
 
+@Native<Pointer<Utf8> Function(Pointer<Void>, Pointer<Utf8>)>(
+    symbol: 'oxigraph_store_update')
+external Pointer<Utf8> _storeUpdate(Pointer<Void> store, Pointer<Utf8> update);
+
 @Native<Void Function(Pointer<Utf8>)>(symbol: 'oxigraph_free_string')
 external void _freeString(Pointer<Utf8> ptr);
 
@@ -154,6 +158,29 @@ class Store {
           throw StateError(decoded['message'] as String);
         }
         return decoded;
+      } finally {
+        _freeString(resPtr);
+      }
+    });
+  }
+
+  /// Evaluates a SPARQL 1.1 update.
+  ///
+  /// Throws a [StateError] if the update is invalid or fails to execute.
+  void update(String update) {
+    if (_ptr.address == 0) throw StateError('Store is closed');
+    using((Arena arena) {
+      final updatePtr = update.toNativeUtf8(allocator: arena);
+      final resPtr = _storeUpdate(_ptr, updatePtr);
+      if (resPtr.address == 0) {
+        throw StateError('Update execution failed to return a result.');
+      }
+      try {
+        final resStr = resPtr.toDartString();
+        final decoded = jsonDecode(resStr) as Map<String, dynamic>;
+        if (decoded['type'] == 'error') {
+          throw StateError(decoded['message'] as String);
+        }
       } finally {
         _freeString(resPtr);
       }
