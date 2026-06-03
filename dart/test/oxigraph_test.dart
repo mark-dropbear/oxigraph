@@ -127,6 +127,30 @@ void main() {
       expect(store.containsQuad(q2), isTrue);
     });
 
+    test('Quad constructor validates subject position', () {
+      expect(
+        () => Quad(
+          const Literal('invalid-subject'),
+          const NamedNode('http://example.com/p'),
+          const NamedNode('http://example.com/o'),
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+
+      expect(
+        () => Quad(
+          const Triple(
+            NamedNode('http://example.com/s1'),
+            NamedNode('http://example.com/p1'),
+            NamedNode('http://example.com/o1'),
+          ),
+          const NamedNode('http://example.com/p'),
+          const NamedNode('http://example.com/o'),
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
     test('on-disk persistence holds data across store instances with LocalFileSystem', () {
       final fs = const LocalFileSystem();
       final tempDir = fs.systemTempDirectory.createTempSync('oxigraph_test_');
@@ -373,6 +397,19 @@ void main() {
       expect(
         () => Triple(
           const Literal('invalid-subject'),
+          const NamedNode('http://example.com/p'),
+          const NamedNode('http://example.com/o'),
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+
+      expect(
+        () => Triple(
+          const Triple(
+            NamedNode('http://example.com/s1'),
+            NamedNode('http://example.com/p1'),
+            NamedNode('http://example.com/o1'),
+          ),
           const NamedNode('http://example.com/p'),
           const NamedNode('http://example.com/o'),
         ),

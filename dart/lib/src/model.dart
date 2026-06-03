@@ -158,7 +158,8 @@ class Quad {
     this.predicate,
     this.object, [
     this.graphName = const DefaultGraph(),
-  ]);
+  ]) : assert(subject is NamedNode || subject is BlankNode,
+            'Subject of a quad must be a NamedNode or BlankNode');
 
   @override
   bool operator ==(Object other) =>
