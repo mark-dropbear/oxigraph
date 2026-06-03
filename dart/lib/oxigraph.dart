@@ -169,17 +169,13 @@ external void _freeString(Pointer<Utf8> ptr);
 external int _storeLen(Pointer<Void> store);
 
 /// A Dart wrapper around the Rust Oxigraph Store.
-class Store {
+class Store implements Finalizable {
   Pointer<Void> _ptr;
 
   /// Whether the store is read-only.
   final bool readOnly;
 
-  static final Finalizer<Pointer<Void>> _finalizer = Finalizer((ptr) {
-    if (ptr.address != 0) {
-      _storeFree(ptr);
-    }
-  });
+  static final NativeFinalizer _finalizer = NativeFinalizer(Native.addressOf(_storeFree));
 
   Store._internal(this._ptr, {required this.readOnly}) {
     _finalizer.attach(this, _ptr, detach: this);
