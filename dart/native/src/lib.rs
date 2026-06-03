@@ -4,6 +4,13 @@ use std::ffi::{CStr, c_char};
 use oxigraph::store::Store;
 use oxigraph::model::{NamedNode, Quad, GraphName, Literal, NamedOrBlankNode, Term};
 
+/// Allocates and returns a new in-memory `Store` instance.
+///
+/// Returns a raw pointer to the allocated `Store`. If store creation fails or panics,
+/// returns a null pointer.
+///
+/// The caller is responsible for freeing the memory of the returned store
+/// by calling `oxigraph_store_free`.
 #[unsafe(no_mangle)]
 pub extern "C" fn oxigraph_store_new() -> *mut Store {
     std::panic::catch_unwind(|| {
@@ -15,6 +22,11 @@ pub extern "C" fn oxigraph_store_new() -> *mut Store {
     }).unwrap_or(std::ptr::null_mut())
 }
 
+/// Frees the memory of the given `Store` instance.
+///
+/// # Safety
+/// The pointer `store` must be a valid pointer to a `Store` allocated via
+/// `oxigraph_store_new` or similar store creators.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_free(store: *mut Store) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
@@ -26,6 +38,14 @@ pub unsafe extern "C" fn oxigraph_store_free(store: *mut Store) {
     }));
 }
 
+/// Parses a raw C-string subject value to an RDF `NamedOrBlankNode`.
+///
+/// `s_type` determines the node type:
+/// - `1` for a `NamedNode` (URI)
+/// - `2` for a `BlankNode`
+///
+/// # Safety
+/// `s_val` must be a valid null-terminated string or a null pointer.
 unsafe fn build_subject(s_type: i32, s_val: *const c_char) -> Result<NamedOrBlankNode, String> {
     if s_val.is_null() {
         return Err("Subject value is null".to_string());
@@ -45,6 +65,10 @@ unsafe fn build_subject(s_type: i32, s_val: *const c_char) -> Result<NamedOrBlan
     }
 }
 
+/// Parses a raw C-string predicate value to an RDF `NamedNode`.
+///
+/// # Safety
+/// `p_val` must be a valid null-terminated string or a null pointer.
 unsafe fn build_predicate(p_val: *const c_char) -> Result<NamedNode, String> {
     if p_val.is_null() {
         return Err("Predicate value is null".to_string());
@@ -56,6 +80,18 @@ unsafe fn build_predicate(p_val: *const c_char) -> Result<NamedNode, String> {
     NamedNode::new(p_str).map_err(|e| e.to_string())
 }
 
+/// Parses raw FFI parameters to an RDF `Term` object representing the object position.
+///
+/// `o_type` determines the object type:
+/// - `1` for a `NamedNode`
+/// - `2` for a `BlankNode`
+/// - `3` for a `Literal`
+/// - `4` for a nested `Triple` (RDF-star)
+///
+/// `o_lang` and `o_datatype` provide language tag and datatype URI details for literal nodes.
+///
+/// # Safety
+/// Pointer arguments must be valid null-terminated strings or null pointers.
 unsafe fn build_object(
     o_type: i32,
     o_val: *const c_char,
@@ -112,6 +148,14 @@ unsafe fn build_object(
     }
 }
 
+/// Parses raw FFI parameters to an RDF `GraphName`.
+///
+/// `g_type` determines the graph name type:
+/// - `0` for the Default Graph
+/// - `1` for a Named Graph (URI)
+///
+/// # Safety
+/// `g_val` must be a valid null-terminated string or a null pointer.
 unsafe fn build_graph_name(g_type: i32, g_val: *const c_char) -> Result<GraphName, String> {
     match g_type {
         0 => Ok(GraphName::DefaultGraph),
@@ -131,6 +175,10 @@ unsafe fn build_graph_name(g_type: i32, g_val: *const c_char) -> Result<GraphNam
     }
 }
 
+/// Helper function to build a concrete RDF `Quad` from raw FFI arguments.
+///
+/// # Safety
+/// Pointer arguments must be valid null-terminated UTF-8 strings or null pointers.
 unsafe fn build_quad(
     s_type: i32,
     s_val: *const c_char,
@@ -149,6 +197,13 @@ unsafe fn build_quad(
     Ok(Quad::new(s, p, o, g))
 }
 
+/// Converts a Rust `String` into a raw `*mut c_char` pointer.
+///
+/// This transfers ownership of the string to the caller. The caller (Dart) is
+/// responsible for freeing this memory by calling `oxigraph_free_string`.
+///
+/// If the input string contains an internal null byte, this function fails safely
+/// by returning a fallback JSON error string instead of panicking.
 fn to_c_string(s: String) -> *mut c_char {
     match std::ffi::CString::new(s) {
         Ok(c_str) => c_str.into_raw(),
@@ -166,6 +221,10 @@ fn to_c_string(s: String) -> *mut c_char {
     }
 }
 
+/// Wraps a Rust `Result` of a JSON value or error message into a raw FFI string.
+///
+/// This helper formats `Err` values as standard JSON error responses and converts
+/// the final JSON string into a raw C-string pointer.
 fn handle_result(res: Result<serde_json::Value, String>) -> *mut c_char {
     let json_val = match res {
         Ok(val) => val,
@@ -177,6 +236,21 @@ fn handle_result(res: Result<serde_json::Value, String>) -> *mut c_char {
     to_c_string(json_val.to_string())
 }
 
+/// Inserts a quad into the store.
+///
+/// Returns:
+/// - `0` on success
+/// - `-1` if the subject is invalid/null
+/// - `-2` if the predicate is invalid/null
+/// - `-3` if the object is invalid/null
+/// - `-4` if the store pointer is null
+/// - `-5` if the graph name is invalid
+/// - `-6` if the store insert operation fails
+/// - `-7` if a panic is caught during execution
+///
+/// # Safety
+/// The `store` pointer must be a valid, non-null pointer to a `Store`.
+/// All `*const c_char` pointers must be valid, null-terminated UTF-8 strings.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_insert(
     store: *mut Store,
@@ -210,6 +284,15 @@ pub unsafe extern "C" fn oxigraph_store_insert(
     result.unwrap_or(-7)
 }
 
+/// Checks whether the store contains a matching pattern of subject/predicate/object/graph.
+///
+/// Returns:
+/// - `1` if a matching quad exists
+/// - `0` if no matching quad exists, parameters are invalid, or pointer is null
+///
+/// # Safety
+/// The `store` pointer must be a valid pointer to a `Store`.
+/// Other pointer parameters must be valid, null-terminated UTF-8 strings or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_contains(
     store: *mut Store,
@@ -253,6 +336,10 @@ pub unsafe extern "C" fn oxigraph_store_contains(
     result.unwrap_or(0)
 }
 
+/// Returns the number of quads currently stored in the store.
+///
+/// # Safety
+/// The `store` pointer must be a valid pointer to a `Store`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_len(store: *mut Store) -> u64 {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
@@ -265,6 +352,21 @@ pub unsafe extern "C" fn oxigraph_store_len(store: *mut Store) -> u64 {
     result.unwrap_or(0)
 }
 
+/// Removes a quad from the store.
+///
+/// Returns:
+/// - `0` on success
+/// - `-1` if the subject is invalid/null
+/// - `-2` if the predicate is invalid/null
+/// - `-3` if the object is invalid/null
+/// - `-4` if the store pointer is null
+/// - `-5` if the graph name is invalid
+/// - `-6` if the store remove operation fails
+/// - `-7` if a panic is caught during execution
+///
+/// # Safety
+/// The `store` pointer must be a valid, non-null pointer to a `Store`.
+/// All `*const c_char` pointers must be valid, null-terminated UTF-8 strings.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_remove(
     store: *mut Store,
@@ -298,6 +400,16 @@ pub unsafe extern "C" fn oxigraph_store_remove(
     result.unwrap_or(-7)
 }
 
+/// Opens a store on disk at the specified file path.
+///
+/// Returns a raw pointer to the allocated `Store`. If opening the store fails or panics,
+/// returns a null pointer.
+///
+/// The caller is responsible for freeing the memory of the returned store
+/// by calling `oxigraph_store_free`.
+///
+/// # Safety
+/// The `path` pointer must be a valid, null-terminated UTF-8 path string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_open(path: *const c_char) -> *mut Store {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
@@ -317,6 +429,16 @@ pub unsafe extern "C" fn oxigraph_store_open(path: *const c_char) -> *mut Store 
     result.unwrap_or(std::ptr::null_mut())
 }
 
+/// Opens a store on disk in read-only mode at the specified file path.
+///
+/// Returns a raw pointer to the allocated `Store`. If opening the store fails or panics,
+/// returns a null pointer.
+///
+/// The caller is responsible for freeing the memory of the returned store
+/// by calling `oxigraph_store_free`.
+///
+/// # Safety
+/// The `path` pointer must be a valid, null-terminated UTF-8 path string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_open_read_only(path: *const c_char) -> *mut Store {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
@@ -336,6 +458,16 @@ pub unsafe extern "C" fn oxigraph_store_open_read_only(path: *const c_char) -> *
     result.unwrap_or(std::ptr::null_mut())
 }
 
+/// Executes a SPARQL query on the store.
+///
+/// Returns a pointer to a JSON-serialized string representing the query results
+/// (or an error response).
+///
+/// The caller is responsible for freeing the returned string using `oxigraph_free_string`.
+///
+/// # Safety
+/// The `store` pointer must be a valid, non-null pointer to a `Store`.
+/// The `query_uri` pointer must be a valid, null-terminated UTF-8 query string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_query(
     store: *mut Store,
@@ -413,6 +545,15 @@ pub unsafe extern "C" fn oxigraph_store_query(
     handle_result(result.unwrap_or_else(|_| Err("Rust panicked during execution".to_string())))
 }
 
+/// Executes a SPARQL update on the store.
+///
+/// Returns a pointer to a JSON-serialized string representing success or failure.
+///
+/// The caller is responsible for freeing the returned string using `oxigraph_free_string`.
+///
+/// # Safety
+/// The `store` pointer must be a valid, non-null pointer to a `Store`.
+/// The `update_uri` pointer must be a valid, null-terminated UTF-8 update string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_update(
     store: *mut Store,
@@ -441,6 +582,7 @@ pub unsafe extern "C" fn oxigraph_store_update(
     handle_result(result.unwrap_or_else(|_| Err("Rust panicked during execution".to_string())))
 }
 
+/// Maps an RDF string format name to an `RdfFormat` object.
 fn parse_format(format: &str) -> Option<oxigraph::io::RdfFormat> {
     match format.to_ascii_lowercase().as_str() {
         "ntriples" | "nt" => Some(oxigraph::io::RdfFormat::NTriples),
@@ -456,6 +598,17 @@ fn parse_format(format: &str) -> Option<oxigraph::io::RdfFormat> {
     }
 }
 
+/// Loads RDF data from a string slice or a file path into the store.
+///
+/// `is_file` determines whether `data_or_path` represents raw RDF data (`0`)
+/// or a path to an RDF file (`1`).
+///
+/// Returns a pointer to a JSON-serialized success or error message.
+/// The caller is responsible for freeing the returned string using `oxigraph_free_string`.
+///
+/// # Safety
+/// The `store` pointer must be a valid, non-null pointer to a `Store`.
+/// Other pointer parameters must be valid, null-terminated UTF-8 strings or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_load(
     store: *mut Store,
@@ -522,6 +675,16 @@ pub unsafe extern "C" fn oxigraph_store_load(
     handle_result(result.unwrap_or_else(|_| Err("Rust panicked during execution".to_string())))
 }
 
+/// Dumps store datasets or individual graphs to a serialized RDF string.
+///
+/// Returns a pointer to a JSON-serialized string containing the dumped RDF data
+/// under the `"result"` key on success, or an error message on failure.
+///
+/// The caller is responsible for freeing the returned string using `oxigraph_free_string`.
+///
+/// # Safety
+/// The `store` pointer must be a valid, non-null pointer to a `Store`.
+/// Other pointer parameters must be valid, null-terminated UTF-8 strings or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_dump(
     store: *mut Store,
@@ -585,6 +748,7 @@ pub unsafe extern "C" fn oxigraph_store_dump(
     handle_result(result.unwrap_or_else(|_| Err("Rust panicked during execution".to_string())))
 }
 
+/// Helper function to convert an RDF `Term` into its corresponding JSON representation.
 fn term_to_json(term: &Term) -> serde_json::Value {
     match term {
         Term::NamedNode(node) => serde_json::json!({
@@ -618,6 +782,7 @@ fn term_to_json(term: &Term) -> serde_json::Value {
     }
 }
 
+/// Helper function to convert an RDF `NamedOrBlankNode` into its corresponding JSON representation.
 fn subject_to_json(subject: &NamedOrBlankNode) -> serde_json::Value {
     match subject {
         NamedOrBlankNode::NamedNode(node) => serde_json::json!({
@@ -631,6 +796,7 @@ fn subject_to_json(subject: &NamedOrBlankNode) -> serde_json::Value {
     }
 }
 
+/// Helper function to convert an RDF `GraphName` into its corresponding JSON representation.
 fn graph_name_to_json(graph_name: &GraphName) -> serde_json::Value {
     match graph_name {
         GraphName::DefaultGraph => serde_json::json!({
@@ -647,6 +813,18 @@ fn graph_name_to_json(graph_name: &GraphName) -> serde_json::Value {
     }
 }
 
+/// Retrieves a list of quads matching the given pattern from the store.
+///
+/// Wildcards are represented by `null` values or appropriate type codes.
+///
+/// Returns a pointer to a JSON-serialized string containing the list of matching
+/// quads on success, or an error response on failure.
+///
+/// The caller is responsible for freeing the returned string using `oxigraph_free_string`.
+///
+/// # Safety
+/// The `store` pointer must be a valid, non-null pointer to a `Store`.
+/// Other pointer parameters must be valid, null-terminated UTF-8 strings or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_quads_for_pattern(
     store: *mut Store,
@@ -697,6 +875,11 @@ pub unsafe extern "C" fn oxigraph_store_quads_for_pattern(
     handle_result(result.unwrap_or_else(|_| Err("Rust panicked during execution".to_string())))
 }
 
+/// Frees the memory of a string allocated by Rust FFI.
+///
+/// # Safety
+/// The pointer `ptr` must be a valid pointer to a string allocated via Rust FFI
+/// (e.g., returned by `oxigraph_store_query`, etc.) and must not have been freed before.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_free_string(ptr: *mut c_char) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
