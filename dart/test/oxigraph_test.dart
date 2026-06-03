@@ -39,6 +39,20 @@ void main() {
       expect(store.contains(s, p, oLiteral), isTrue);
     });
 
+    test('insert, contain, and delete triple', () {
+      const s = 'http://example.com/s';
+      const p = 'http://example.com/p';
+      const o = 'http://example.com/o';
+
+      store.insert(s, p, o);
+      expect(store.length, 1);
+      expect(store.contains(s, p, o), isTrue);
+
+      store.remove(s, p, o);
+      expect(store.length, 0);
+      expect(store.contains(s, p, o), isFalse);
+    });
+
     test('reject invalid URI for subject/predicate', () {
       expect(
         () => store.insert('invalid-uri', 'http://example.com/p', 'http://example.com/o'),

@@ -26,6 +26,15 @@ external int _storeContains(
   Pointer<Utf8> o,
 );
 
+@Native<Int32 Function(Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)>(
+    symbol: 'oxigraph_store_remove')
+external int _storeRemove(
+  Pointer<Void> store,
+  Pointer<Utf8> s,
+  Pointer<Utf8> p,
+  Pointer<Utf8> o,
+);
+
 @Native<Uint64 Function(Pointer<Void>)>(symbol: 'oxigraph_store_len')
 external int _storeLen(Pointer<Void> store);
 
@@ -70,6 +79,27 @@ class Store {
     try {
       final res = _storeContains(_ptr, sPtr, pPtr, oPtr);
       return res == 1;
+    } finally {
+      malloc.free(sPtr);
+      malloc.free(pPtr);
+      malloc.free(oPtr);
+    }
+  }
+
+  /// Removes a quad/triple from the default graph.
+  /// Subject [s] and predicate [p] must be valid NamedNode URIs (e.g. "http://example.com").
+  /// Object [o] can be a valid NamedNode URI or a literal string.
+  void remove(String s, String p, String o) {
+    if (_ptr.address == 0) throw StateError('Store is closed');
+    final sPtr = s.toNativeUtf8();
+    final pPtr = p.toNativeUtf8();
+    final oPtr = o.toNativeUtf8();
+    try {
+      final res = _storeRemove(_ptr, sPtr, pPtr, oPtr);
+      if (res != 0) {
+        throw ArgumentError(
+            'Failed to remove triple (error code $res). Ensure subject and predicate are valid URIs.');
+      }
     } finally {
       malloc.free(sPtr);
       malloc.free(pPtr);

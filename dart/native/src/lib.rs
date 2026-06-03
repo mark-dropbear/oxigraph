@@ -129,3 +129,49 @@ pub unsafe extern "C" fn oxigraph_store_len(store: *mut Store) -> u64 {
     let store = unsafe { &*store };
     store.len().unwrap_or(0) as u64
 }
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn oxigraph_store_remove(
+    store: *mut Store,
+    s_uri: *const c_char,
+    p_uri: *const c_char,
+    o_uri: *const c_char,
+) -> i32 {
+    if store.is_null() || s_uri.is_null() || p_uri.is_null() || o_uri.is_null() {
+        return -4;
+    }
+    let store = unsafe { &*store };
+    
+    let s_str = match unsafe { CStr::from_ptr(s_uri) }.to_str() {
+        Ok(s) => s,
+        Err(_) => return -5,
+    };
+    let p_str = match unsafe { CStr::from_ptr(p_uri) }.to_str() {
+        Ok(s) => s,
+        Err(_) => return -6,
+    };
+    let o_str = match unsafe { CStr::from_ptr(o_uri) }.to_str() {
+        Ok(s) => s,
+        Err(_) => return -7,
+    };
+
+    let s = match NamedNode::new(s_str) {
+        Ok(n) => NamedOrBlankNode::NamedNode(n),
+        Err(_) => return -1,
+    };
+    let p = match NamedNode::new(p_str) {
+        Ok(n) => n,
+        Err(_) => return -2,
+    };
+    let o = match NamedNode::new(o_str) {
+        Ok(n) => Term::NamedNode(n),
+        Err(_) => Term::Literal(Literal::new_simple_literal(o_str)),
+    };
+
+    let quad = Quad::new(s, p, o, GraphName::DefaultGraph);
+    if store.remove(&quad).is_ok() {
+        0
+    } else {
+        -3
+    }
+}
