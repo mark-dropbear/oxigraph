@@ -170,7 +170,44 @@ class Quad {
 
   @override
   int get hashCode => Object.hash(subject, predicate, object, graphName);
-
   @override
   String toString() => '$subject $predicate $object $graphName .';
 }
+
+/// Represents an RDF 1.2 Triple Term (quoted triple).
+///
+/// Triple terms are treated as RDF [Term]s and can be placed in the object position.
+@immutable
+class Triple extends Term {
+  /// The subject of the triple (must be [NamedNode] or [BlankNode]).
+  final Term subject;
+
+  /// The predicate of the triple.
+  final NamedNode predicate;
+
+  /// The object of the triple.
+  final Term object;
+
+  /// Creates an RDF 1.2 [Triple] term with a [subject], [predicate], and [object].
+  const Triple(this.subject, this.predicate, this.object)
+      : assert(subject is NamedNode || subject is BlankNode,
+            'Subject of a triple term must be a NamedNode or BlankNode'),
+        super('');
+
+  @override
+  String get value => toString();
+
+  @override
+  bool operator ==(Object other) =>
+      other is Triple &&
+      subject == other.subject &&
+      predicate == other.predicate &&
+      object == other.object;
+
+  @override
+  int get hashCode => Object.hash(subject, predicate, object);
+
+  @override
+  String toString() => '<<( $subject $predicate $object )>>';
+}
+

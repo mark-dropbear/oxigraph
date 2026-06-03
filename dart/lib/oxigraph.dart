@@ -260,6 +260,8 @@ class Store {
         oType = 2;
       } else if (object is Literal) {
         oType = 3;
+      } else if (object is Triple) {
+        oType = 4;
       } else {
         throw ArgumentError('Unsupported object type: ${object.runtimeType}');
       }
@@ -339,6 +341,8 @@ class Store {
         oType = 2;
       } else if (object is Literal) {
         oType = 3;
+      } else if (object is Triple) {
+        oType = 4;
       } else {
         throw ArgumentError('Unsupported object type: ${object.runtimeType}');
       }
@@ -422,6 +426,8 @@ class Store {
         oType = 2;
       } else if (object is Literal) {
         oType = 3;
+      } else if (object is Triple) {
+        oType = 4;
       } else {
         throw ArgumentError('Unsupported object type: ${object.runtimeType}');
       }

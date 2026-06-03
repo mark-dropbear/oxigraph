@@ -8,5 +8,5 @@ publish = false
 crate-type = ["staticlib", "cdylib"]
 
 [dependencies]
-oxigraph = { path = "../../lib/oxigraph" }
+oxigraph = { path = "../../lib/oxigraph", features = ["rdf-12"] }
 serde_json = { workspace = true }

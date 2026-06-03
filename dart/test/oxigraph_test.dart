@@ -353,5 +353,74 @@ void main() {
         throwsStateError,
       );
     });
+
+    test('RDF 1.2 triple term insertion and containment', () {
+      final s = const NamedNode('http://example.com/s');
+      final p = const NamedNode('http://example.com/p');
+      final innerS = const NamedNode('http://example.com/alice');
+      final innerP = const NamedNode('http://example.com/knows');
+      final innerO = const NamedNode('http://example.com/bob');
+      final oTriple = Triple(innerS, innerP, innerO);
+
+      expect(store.contains(s, p, oTriple), isFalse);
+
+      store.insert(s, p, oTriple);
+      expect(store.length, 1);
+      expect(store.contains(s, p, oTriple), isTrue);
+    });
+
+    test('RDF 1.2 Triple constructor rejects invalid subject position', () {
+      expect(
+        () => Triple(
+          const Literal('invalid-subject'),
+          const NamedNode('http://example.com/p'),
+          const NamedNode('http://example.com/o'),
+        ),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+
+    test('SPARQL 1.2 query returns triple terms in JSON', () {
+      final s = const NamedNode('http://example.com/s');
+      final p = const NamedNode('http://example.com/p');
+      final oTriple = const Triple(
+        NamedNode('http://example.com/alice'),
+        NamedNode('http://example.com/knows'),
+        NamedNode('http://example.com/bob'),
+      );
+      store.insert(s, p, oTriple);
+
+      final qResult = store.query('SELECT ?o WHERE { <http://example.com/s> <http://example.com/p> ?o }');
+      expect(qResult['type'], 'solutions');
+      expect(qResult['result'], contains('"type":"triple"'));
+      expect(qResult['result'], contains('"subject":{"type":"uri","value":"http://example.com/alice"}'));
+    });
+
+    test('loadString and dump RDF 1.2 triple terms in Turtle and N-Triples', () {
+      const turtleData = '@prefix ex: <http://example.com/> .\n'
+          'ex:s ex:p <<( ex:alice ex:knows ex:bob )>> .';
+
+      store.loadString(turtleData, format: RdfFormat.turtle, baseUri: 'http://example.com/');
+      expect(store.length, 1);
+      expect(
+        store.contains(
+          const NamedNode('http://example.com/s'),
+          const NamedNode('http://example.com/p'),
+          const Triple(
+            NamedNode('http://example.com/alice'),
+            NamedNode('http://example.com/knows'),
+            NamedNode('http://example.com/bob'),
+          ),
+        ),
+        isTrue,
+      );
+
+      final ntDump = store.dump(format: RdfFormat.nTriples);
+      expect(
+        ntDump.trim(),
+        equals('<http://example.com/s> <http://example.com/p> <<( <http://example.com/alice> <http://example.com/knows> <http://example.com/bob> )>> .'),
+      );
+    });
   });
 }
+

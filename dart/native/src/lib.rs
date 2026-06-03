@@ -97,6 +97,14 @@ unsafe fn build_object(
             }
             Ok(Term::Literal(Literal::new_simple_literal(o_str)))
         }
+        4 => {
+            let term: Term = <Term as std::str::FromStr>::from_str(&o_str).map_err(|e| e.to_string())?;
+            if let Term::Triple(_) = term {
+                Ok(term)
+            } else {
+                Err("Expected a triple term".to_string())
+            }
+        }
         _ => Err(format!("Unsupported object type: {}", o_type)),
     }
 }
