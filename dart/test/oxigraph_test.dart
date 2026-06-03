@@ -421,6 +421,269 @@ void main() {
         equals('<http://example.com/s> <http://example.com/p> <<( <http://example.com/alice> <http://example.com/knows> <http://example.com/bob> )>> .'),
       );
     });
+
+    group('SPARQL 1.2 Specification Compliance Examples', () {
+      test('Example 1: Adding some triples to a graph', () {
+        store.insert(
+          const NamedNode('http://example/book1'),
+          const NamedNode('http://example.org/ns#price'),
+          const Literal('42', datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer')),
+        );
+        expect(store.length, 1);
+
+        store.update('''
+          PREFIX dc: <http://purl.org/dc/elements/1.1/>
+          INSERT DATA
+          {
+            <http://example/book1> dc:title "A new book" ;
+                                   dc:creator "A.N.Other" .
+          }
+        ''');
+
+        expect(store.length, 3);
+        expect(
+          store.contains(const NamedNode('http://example/book1'), const NamedNode('http://example.org/ns#price'), const Literal('42', datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'))),
+          isTrue,
+        );
+        expect(
+          store.contains(const NamedNode('http://example/book1'), const NamedNode('http://purl.org/dc/elements/1.1/title'), const Literal('A new book')),
+          isTrue,
+        );
+        expect(
+          store.contains(const NamedNode('http://example/book1'), const NamedNode('http://purl.org/dc/elements/1.1/creator'), const Literal('A.N.Other')),
+          isTrue,
+        );
+      });
+
+      test('Example 2: Adding a triple to a named graph', () {
+        final bookStoreGraph = const NamedGraph(NamedNode('http://example/bookStore'));
+        
+        store.insert(
+          const NamedNode('http://example/book1'),
+          const NamedNode('http://purl.org/dc/elements/1.1/title'),
+          const Literal('Fundamentals of Compiler Design'),
+          bookStoreGraph,
+        );
+        expect(store.length, 1);
+
+        store.update('''
+          PREFIX dc: <http://purl.org/dc/elements/1.1/>
+          PREFIX ns: <http://example.org/ns#>
+          INSERT DATA
+          { GRAPH <http://example/bookStore> { <http://example/book1>  ns:price  42 } }
+        ''');
+
+        expect(store.length, 2);
+        expect(
+          store.contains(
+            const NamedNode('http://example/book1'),
+            const NamedNode('http://purl.org/dc/elements/1.1/title'),
+            const Literal('Fundamentals of Compiler Design'),
+            bookStoreGraph,
+          ),
+          isTrue,
+        );
+        expect(
+          store.contains(
+            const NamedNode('http://example/book1'),
+            const NamedNode('http://example.org/ns#price'),
+            const Literal('42', datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer')),
+            bookStoreGraph,
+          ),
+          isTrue,
+        );
+      });
+
+      test('Example 3: Adding a reifying triple', () {
+        final bob = const NamedNode('http://www.example.org/bob');
+        final age = const NamedNode('http://www.example.org/age');
+        final literal23 = const Literal('23', datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'));
+
+        // Part 1: Insert reifying triple term only
+        store.update('''
+          PREFIX : <http://www.example.org/>
+          INSERT DATA
+          { :alice :claims << :bob :age 23 >> . }
+        ''');
+
+        // As discussed, this inserts the reifying triple pattern which consists of 2 triples:
+        // 1. :alice :claims _:b
+        // 2. _:b rdf:reifies <<( :bob :age 23 )>>
+        expect(store.length, 2);
+
+        // Check that :alice :claims << :bob :age 23 >> matches in SPARQL
+        final askReified = store.query('''
+          PREFIX : <http://www.example.org/>
+          ASK { :alice :claims << :bob :age 23 >> }
+        ''');
+        expect(askReified['result'], contains('"boolean":true'));
+
+        // The default graph must NOT contain the asserted triple :bob :age 23
+        expect(store.contains(bob, age, literal23), isFalse);
+
+        // Clean up Part 1 by deleting the reified triple.
+        // We use DELETE-WHERE with a variable for the reifier to avoid the spargebra/oxigraph unwrap panic on blank nodes in DELETE templates.
+        store.update('''
+          PREFIX : <http://www.example.org/>
+          PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+          DELETE {
+            :alice :claims ?reifier .
+            ?reifier rdf:reifies <<( :bob :age 23 )>> .
+          }
+          WHERE {
+            :alice :claims ?reifier .
+            ?reifier rdf:reifies <<( :bob :age 23 )>> .
+          }
+        ''');
+        expect(store.length, 0);
+
+        // Part 2: Explicitly insert both reifying triple and asserted triple
+        store.update('''
+          PREFIX : <http://www.example.org/>
+          INSERT DATA
+          {
+            :alice :claims << :bob :age 23 >>.
+            :bob :age 23.
+          }
+        ''');
+
+        // Total triples in default graph = 3 (2 for reified triple, 1 for asserted)
+        expect(store.length, 3);
+        final askReified2 = store.query('''
+          PREFIX : <http://www.example.org/>
+          ASK { :alice :claims << :bob :age 23 >> }
+        ''');
+        expect(askReified2['result'], contains('"boolean":true'));
+        expect(store.contains(bob, age, literal23), isTrue);
+      });
+
+      test('Example 4: Removing triples from a graph', () {
+        final book2 = const NamedNode('http://example/book2');
+        final price = const NamedNode('http://example.org/ns#price');
+        final title = const NamedNode('http://purl.org/dc/elements/1.1/title');
+        final creator = const NamedNode('http://purl.org/dc/elements/1.1/creator');
+        final literal42 = const Literal('42', datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'));
+        final dcTitle = const Literal('David Copperfield');
+        final dcCreator = const Literal('Edmund Wells');
+
+        store.insert(book2, price, literal42);
+        store.insert(book2, title, dcTitle);
+        store.insert(book2, creator, dcCreator);
+        expect(store.length, 3);
+
+        store.update('''
+          PREFIX dc: <http://purl.org/dc/elements/1.1/>
+          DELETE DATA
+          {
+            <http://example/book2> dc:title "David Copperfield" ;
+                                   dc:creator "Edmund Wells" .
+          }
+        ''');
+
+        expect(store.length, 1);
+        expect(store.contains(book2, price, literal42), isTrue);
+        expect(store.contains(book2, title, dcTitle), isFalse);
+        expect(store.contains(book2, creator, dcCreator), isFalse);
+      });
+
+      test('Example 5: Removing a triple from a named graph and inserting another', () {
+        final bookStoreGraph = const NamedGraph(NamedNode('http://example/bookStore'));
+        final book1 = const NamedNode('http://example/book1');
+        final title = const NamedNode('http://purl.org/dc/elements/1.1/title');
+        final typoTitle = const Literal('Fundamentals of Compiler Desing');
+        final correctTitle = const Literal('Fundamentals of Compiler Design');
+
+        store.insert(book1, title, typoTitle, bookStoreGraph);
+        expect(store.length, 1);
+
+        store.update('''
+          PREFIX dc: <http://purl.org/dc/elements/1.1/>
+          DELETE DATA
+          { GRAPH <http://example/bookStore> { <http://example/book1>  dc:title  "Fundamentals of Compiler Desing" } } ;
+
+          PREFIX dc: <http://purl.org/dc/elements/1.1/>
+          INSERT DATA
+          { GRAPH <http://example/bookStore> { <http://example/book1>  dc:title  "Fundamentals of Compiler Design" } }
+        ''');
+
+        expect(store.length, 1);
+        expect(store.contains(book1, title, typoTitle, bookStoreGraph), isFalse);
+        expect(store.contains(book1, title, correctTitle, bookStoreGraph), isTrue);
+      });
+
+      test('Example 6: Removing a reifying triple', () {
+        final bob = const NamedNode('http://www.example.org/bob');
+        final age = const NamedNode('http://www.example.org/age');
+        final literal23 = const Literal('23', datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'));
+
+        // Part 1: deleting the reified triple first should not delete the asserted triple
+        store.update('''
+          PREFIX : <http://www.example.org/>
+          INSERT DATA {
+            :alice :claims << :bob :age 23 >>.
+            :bob :age 23.
+          }
+        ''');
+        // 2 triples for reified triple, 1 triple for asserted
+        expect(store.length, 3);
+
+        // Deleting the reified triple
+        // We use DELETE-WHERE with a variable for the reifier to avoid the spargebra/oxigraph unwrap panic on blank nodes in DELETE templates.
+        store.update('''
+          PREFIX : <http://www.example.org/>
+          PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+          DELETE {
+            :alice :claims ?reifier .
+            ?reifier rdf:reifies <<( :bob :age 23 )>> .
+          }
+          WHERE {
+            :alice :claims ?reifier .
+            ?reifier rdf:reifies <<( :bob :age 23 )>> .
+          }
+        ''');
+
+        // After deleting the reified triple, the asserted triple :bob :age 23 MUST still be present
+        expect(store.length, 1);
+        expect(store.contains(bob, age, literal23), isTrue);
+
+        // Finally, delete the asserted triple
+        store.update('''
+          PREFIX : <http://www.example.org/>
+          DELETE DATA
+          {
+            :bob :age 23 .
+          }
+        ''');
+        expect(store.length, 0);
+
+        // Part 2: deleting the asserted triple first should not delete the reifying triple
+        store.update('''
+          PREFIX : <http://www.example.org/>
+          INSERT DATA {
+            :alice :claims << :bob :age 23 >>.
+            :bob :age 23.
+          }
+        ''');
+        expect(store.length, 3);
+
+        store.update('''
+          PREFIX : <http://www.example.org/>
+          DELETE DATA
+          {
+            :bob :age 23 .
+          }
+        ''');
+        // The asserted triple is gone, but the 2 triples representing the reified triple are still present
+        expect(store.length, 2);
+        expect(store.contains(bob, age, literal23), isFalse);
+        final askReified = store.query('''
+          PREFIX : <http://www.example.org/>
+          ASK { :alice :claims << :bob :age 23 >> }
+        ''');
+        expect(askReified['result'], contains('"boolean":true'));
+      });
+
+    });
   });
 }
 
