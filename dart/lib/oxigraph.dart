@@ -4,6 +4,9 @@ import 'package:ffi/ffi.dart';
 import 'package:file/file.dart';
 import 'package:file/local.dart';
 import 'package:path/path.dart' as p;
+import 'src/model.dart';
+
+export 'src/model.dart';
 
 /// Supported RDF serialization and dataset formats.
 enum RdfFormat {
@@ -41,31 +44,82 @@ external Pointer<Void> _storeNew();
 @Native<Void Function(Pointer<Void>)>(symbol: 'oxigraph_store_free')
 external void _storeFree(Pointer<Void> store);
 
-@Native<Int32 Function(Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)>(
-    symbol: 'oxigraph_store_insert')
+@Native<
+    Int32 Function(
+      Pointer<Void>,
+      Int32,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Int32,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Int32,
+      Pointer<Utf8>,
+    )>(symbol: 'oxigraph_store_insert')
 external int _storeInsert(
   Pointer<Void> store,
-  Pointer<Utf8> s,
-  Pointer<Utf8> p,
-  Pointer<Utf8> o,
+  int sType,
+  Pointer<Utf8> sVal,
+  Pointer<Utf8> pVal,
+  int oType,
+  Pointer<Utf8> oVal,
+  Pointer<Utf8> oLang,
+  Pointer<Utf8> oDatatype,
+  int gType,
+  Pointer<Utf8> gVal,
 );
 
-@Native<Int32 Function(Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)>(
-    symbol: 'oxigraph_store_contains')
+@Native<
+    Int32 Function(
+      Pointer<Void>,
+      Int32,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Int32,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Int32,
+      Pointer<Utf8>,
+    )>(symbol: 'oxigraph_store_contains')
 external int _storeContains(
   Pointer<Void> store,
-  Pointer<Utf8> s,
-  Pointer<Utf8> p,
-  Pointer<Utf8> o,
+  int sType,
+  Pointer<Utf8> sVal,
+  Pointer<Utf8> pVal,
+  int oType,
+  Pointer<Utf8> oVal,
+  Pointer<Utf8> oLang,
+  Pointer<Utf8> oDatatype,
+  int gType,
+  Pointer<Utf8> gVal,
 );
 
-@Native<Int32 Function(Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>)>(
-    symbol: 'oxigraph_store_remove')
+@Native<
+    Int32 Function(
+      Pointer<Void>,
+      Int32,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Int32,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Int32,
+      Pointer<Utf8>,
+    )>(symbol: 'oxigraph_store_remove')
 external int _storeRemove(
   Pointer<Void> store,
-  Pointer<Utf8> s,
-  Pointer<Utf8> p,
-  Pointer<Utf8> o,
+  int sType,
+  Pointer<Utf8> sVal,
+  Pointer<Utf8> pVal,
+  int oType,
+  Pointer<Utf8> oVal,
+  Pointer<Utf8> oLang,
+  Pointer<Utf8> oDatatype,
+  int gType,
+  Pointer<Utf8> gVal,
 );
 
 @Native<Pointer<Void> Function(Pointer<Utf8>)>(symbol: 'oxigraph_store_open')
@@ -175,53 +229,261 @@ class Store {
     return Store._internal(ptr, readOnly: true);
   }
 
-  /// Inserts a quad/triple into the default graph.
-  /// Subject [s] and predicate [p] must be valid NamedNode URIs (e.g. "http://example.com").
-  /// Object [o] can be a valid NamedNode URI or a literal string.
-  void insert(String s, String p, String o) {
+  /// Inserts a quad/triple into the store.
+  ///
+  /// Subject [subject] must be a [NamedNode] or [BlankNode].
+  /// Predicate [predicate] must be a [NamedNode].
+  /// Object [object] can be a [NamedNode], [BlankNode], or [Literal].
+  /// Optional [graphName] defaults to [DefaultGraph].
+  void insert(
+    Term subject,
+    NamedNode predicate,
+    Term object, [
+    GraphName graphName = const DefaultGraph(),
+  ]) {
     if (_ptr.address == 0) throw StateError('Store is closed');
     if (readOnly) throw StateError('Cannot modify a read-only store');
     using((Arena arena) {
-      final sPtr = s.toNativeUtf8(allocator: arena);
-      final pPtr = p.toNativeUtf8(allocator: arena);
-      final oPtr = o.toNativeUtf8(allocator: arena);
-      final res = _storeInsert(_ptr, sPtr, pPtr, oPtr);
+      final int sType;
+      if (subject is NamedNode) {
+        sType = 1;
+      } else if (subject is BlankNode) {
+        sType = 2;
+      } else {
+        throw ArgumentError('Subject must be a NamedNode or BlankNode');
+      }
+
+      final int oType;
+      if (object is NamedNode) {
+        oType = 1;
+      } else if (object is BlankNode) {
+        oType = 2;
+      } else if (object is Literal) {
+        oType = 3;
+      } else {
+        throw ArgumentError('Unsupported object type: ${object.runtimeType}');
+      }
+
+      final int gType;
+      if (graphName is DefaultGraph) {
+        gType = 0;
+      } else if (graphName is NamedGraph) {
+        gType = 1;
+      } else {
+        throw ArgumentError('Unsupported graph name type: ${graphName.runtimeType}');
+      }
+
+      final sValPtr = subject.value.toNativeUtf8(allocator: arena);
+      final pValPtr = predicate.value.toNativeUtf8(allocator: arena);
+      final oValPtr = object.value.toNativeUtf8(allocator: arena);
+
+      final Pointer<Utf8> oLangPtr;
+      final Pointer<Utf8> oDatatypePtr;
+      if (object is Literal) {
+        oLangPtr = object.language != null
+            ? object.language!.toNativeUtf8(allocator: arena)
+            : nullptr;
+        oDatatypePtr = object.datatype.value.toNativeUtf8(allocator: arena);
+      } else {
+        oLangPtr = nullptr;
+        oDatatypePtr = nullptr;
+      }
+
+      final Pointer<Utf8> gValPtr;
+      if (graphName is NamedGraph) {
+        gValPtr = graphName.name.value.toNativeUtf8(allocator: arena);
+      } else {
+        gValPtr = nullptr;
+      }
+
+      final res = _storeInsert(
+        _ptr,
+        sType,
+        sValPtr,
+        pValPtr,
+        oType,
+        oValPtr,
+        oLangPtr,
+        oDatatypePtr,
+        gType,
+        gValPtr,
+      );
       if (res != 0) {
-        throw ArgumentError(
-            'Failed to insert triple (error code $res). Ensure subject and predicate are valid URIs.');
+        throw ArgumentError('Failed to insert quad (error code $res).');
       }
     });
   }
 
   /// Checks if the store contains a matching triple/quad.
-  bool contains(String s, String p, String o) {
+  bool contains(
+    Term subject,
+    NamedNode predicate,
+    Term object, [
+    GraphName graphName = const DefaultGraph(),
+  ]) {
     if (_ptr.address == 0) throw StateError('Store is closed');
     return using((Arena arena) {
-      final sPtr = s.toNativeUtf8(allocator: arena);
-      final pPtr = p.toNativeUtf8(allocator: arena);
-      final oPtr = o.toNativeUtf8(allocator: arena);
-      final res = _storeContains(_ptr, sPtr, pPtr, oPtr);
+      final int sType;
+      if (subject is NamedNode) {
+        sType = 1;
+      } else if (subject is BlankNode) {
+        sType = 2;
+      } else {
+        throw ArgumentError('Subject must be a NamedNode or BlankNode');
+      }
+
+      final int oType;
+      if (object is NamedNode) {
+        oType = 1;
+      } else if (object is BlankNode) {
+        oType = 2;
+      } else if (object is Literal) {
+        oType = 3;
+      } else {
+        throw ArgumentError('Unsupported object type: ${object.runtimeType}');
+      }
+
+      final int gType;
+      if (graphName is DefaultGraph) {
+        gType = 0;
+      } else if (graphName is NamedGraph) {
+        gType = 1;
+      } else {
+        throw ArgumentError('Unsupported graph name type: ${graphName.runtimeType}');
+      }
+
+      final sValPtr = subject.value.toNativeUtf8(allocator: arena);
+      final pValPtr = predicate.value.toNativeUtf8(allocator: arena);
+      final oValPtr = object.value.toNativeUtf8(allocator: arena);
+
+      final Pointer<Utf8> oLangPtr;
+      final Pointer<Utf8> oDatatypePtr;
+      if (object is Literal) {
+        oLangPtr = object.language != null
+            ? object.language!.toNativeUtf8(allocator: arena)
+            : nullptr;
+        oDatatypePtr = object.datatype.value.toNativeUtf8(allocator: arena);
+      } else {
+        oLangPtr = nullptr;
+        oDatatypePtr = nullptr;
+      }
+
+      final Pointer<Utf8> gValPtr;
+      if (graphName is NamedGraph) {
+        gValPtr = graphName.name.value.toNativeUtf8(allocator: arena);
+      } else {
+        gValPtr = nullptr;
+      }
+
+      final res = _storeContains(
+        _ptr,
+        sType,
+        sValPtr,
+        pValPtr,
+        oType,
+        oValPtr,
+        oLangPtr,
+        oDatatypePtr,
+        gType,
+        gValPtr,
+      );
       return res == 1;
     });
   }
 
-  /// Removes a quad/triple from the default graph.
-  /// Subject [s] and predicate [p] must be valid NamedNode URIs (e.g. "http://example.com").
-  /// Object [o] can be a valid NamedNode URI or a literal string.
-  void remove(String s, String p, String o) {
+  /// Removes a quad/triple from the store.
+  ///
+  /// Subject [subject] must be a [NamedNode] or [BlankNode].
+  /// Predicate [predicate] must be a [NamedNode].
+  /// Object [object] can be a [NamedNode], [BlankNode], or [Literal].
+  /// Optional [graphName] defaults to [DefaultGraph].
+  void remove(
+    Term subject,
+    NamedNode predicate,
+    Term object, [
+    GraphName graphName = const DefaultGraph(),
+  ]) {
     if (_ptr.address == 0) throw StateError('Store is closed');
     if (readOnly) throw StateError('Cannot modify a read-only store');
     using((Arena arena) {
-      final sPtr = s.toNativeUtf8(allocator: arena);
-      final pPtr = p.toNativeUtf8(allocator: arena);
-      final oPtr = o.toNativeUtf8(allocator: arena);
-      final res = _storeRemove(_ptr, sPtr, pPtr, oPtr);
+      final int sType;
+      if (subject is NamedNode) {
+        sType = 1;
+      } else if (subject is BlankNode) {
+        sType = 2;
+      } else {
+        throw ArgumentError('Subject must be a NamedNode or BlankNode');
+      }
+
+      final int oType;
+      if (object is NamedNode) {
+        oType = 1;
+      } else if (object is BlankNode) {
+        oType = 2;
+      } else if (object is Literal) {
+        oType = 3;
+      } else {
+        throw ArgumentError('Unsupported object type: ${object.runtimeType}');
+      }
+
+      final int gType;
+      if (graphName is DefaultGraph) {
+        gType = 0;
+      } else if (graphName is NamedGraph) {
+        gType = 1;
+      } else {
+        throw ArgumentError('Unsupported graph name type: ${graphName.runtimeType}');
+      }
+
+      final sValPtr = subject.value.toNativeUtf8(allocator: arena);
+      final pValPtr = predicate.value.toNativeUtf8(allocator: arena);
+      final oValPtr = object.value.toNativeUtf8(allocator: arena);
+
+      final Pointer<Utf8> oLangPtr;
+      final Pointer<Utf8> oDatatypePtr;
+      if (object is Literal) {
+        oLangPtr = object.language != null
+            ? object.language!.toNativeUtf8(allocator: arena)
+            : nullptr;
+        oDatatypePtr = object.datatype.value.toNativeUtf8(allocator: arena);
+      } else {
+        oLangPtr = nullptr;
+        oDatatypePtr = nullptr;
+      }
+
+      final Pointer<Utf8> gValPtr;
+      if (graphName is NamedGraph) {
+        gValPtr = graphName.name.value.toNativeUtf8(allocator: arena);
+      } else {
+        gValPtr = nullptr;
+      }
+
+      final res = _storeRemove(
+        _ptr,
+        sType,
+        sValPtr,
+        pValPtr,
+        oType,
+        oValPtr,
+        oLangPtr,
+        oDatatypePtr,
+        gType,
+        gValPtr,
+      );
       if (res != 0) {
-        throw ArgumentError(
-            'Failed to remove triple (error code $res). Ensure subject and predicate are valid URIs.');
+        throw ArgumentError('Failed to remove quad (error code $res).');
       }
     });
   }
+
+  /// Convenience wrapper to insert a [Quad].
+  void add(Quad quad) => insert(quad.subject, quad.predicate, quad.object, quad.graphName);
+
+  /// Convenience wrapper to remove a [Quad].
+  void delete(Quad quad) => remove(quad.subject, quad.predicate, quad.object, quad.graphName);
+
+  /// Convenience wrapper to check if a [Quad] exists in the store.
+  bool containsQuad(Quad quad) => contains(quad.subject, quad.predicate, quad.object, quad.graphName);
 
   /// Evaluates a SPARQL 1.1 query.
   ///
@@ -382,3 +644,4 @@ class Store {
     }
   }
 }
+

@@ -1,3 +1,5 @@
+#![allow(clippy::missing_safety_doc, clippy::collapsible_if)]
+
 use std::ffi::{CStr, c_char};
 use oxigraph::store::Store;
 use oxigraph::model::{NamedNode, Quad, GraphName, Literal, NamedOrBlankNode, Term};
@@ -21,95 +23,175 @@ pub unsafe extern "C" fn oxigraph_store_free(store: *mut Store) {
 }
 
 #[unsafe(no_mangle)]
+unsafe fn build_subject(s_type: i32, s_val: *const c_char) -> Result<NamedOrBlankNode, String> {
+    if s_val.is_null() {
+        return Err("Subject value is null".to_string());
+    }
+    let s_str = unsafe { CStr::from_ptr(s_val) }
+        .to_str()
+        .map_err(|e| e.to_string())?
+        .to_string();
+    match s_type {
+        1 => NamedNode::new(s_str)
+            .map(NamedOrBlankNode::NamedNode)
+            .map_err(|e| e.to_string()),
+        2 => oxigraph::model::BlankNode::new(s_str)
+            .map(NamedOrBlankNode::BlankNode)
+            .map_err(|e| e.to_string()),
+        _ => Err(format!("Unsupported subject type: {}", s_type)),
+    }
+}
+
+unsafe fn build_predicate(p_val: *const c_char) -> Result<NamedNode, String> {
+    if p_val.is_null() {
+        return Err("Predicate value is null".to_string());
+    }
+    let p_str = unsafe { CStr::from_ptr(p_val) }
+        .to_str()
+        .map_err(|e| e.to_string())?
+        .to_string();
+    NamedNode::new(p_str).map_err(|e| e.to_string())
+}
+
+unsafe fn build_object(
+    o_type: i32,
+    o_val: *const c_char,
+    o_lang: *const c_char,
+    o_datatype: *const c_char,
+) -> Result<Term, String> {
+    if o_val.is_null() {
+        return Err("Object value is null".to_string());
+    }
+    let o_str = unsafe { CStr::from_ptr(o_val) }
+        .to_str()
+        .map_err(|e| e.to_string())?
+        .to_string();
+    match o_type {
+        1 => NamedNode::new(o_str)
+            .map(Term::NamedNode)
+            .map_err(|e| e.to_string()),
+        2 => oxigraph::model::BlankNode::new(o_str)
+            .map(Term::BlankNode)
+            .map_err(|e| e.to_string()),
+        3 => {
+            if !o_lang.is_null() {
+                let lang_str = unsafe { CStr::from_ptr(o_lang) }
+                    .to_str()
+                    .map_err(|e| e.to_string())?
+                    .to_string();
+                if !lang_str.is_empty() {
+                    return Literal::new_language_tagged_literal(o_str, lang_str)
+                        .map(Term::Literal)
+                        .map_err(|e| e.to_string());
+                }
+            }
+            if !o_datatype.is_null() {
+                let dt_str = unsafe { CStr::from_ptr(o_datatype) }
+                    .to_str()
+                    .map_err(|e| e.to_string())?
+                    .to_string();
+                if !dt_str.is_empty() {
+                    let dt_node = NamedNode::new(dt_str).map_err(|e| e.to_string())?;
+                    return Ok(Term::Literal(Literal::new_typed_literal(o_str, dt_node)));
+                }
+            }
+            Ok(Term::Literal(Literal::new_simple_literal(o_str)))
+        }
+        _ => Err(format!("Unsupported object type: {}", o_type)),
+    }
+}
+
+unsafe fn build_graph_name(g_type: i32, g_val: *const c_char) -> Result<GraphName, String> {
+    match g_type {
+        0 => Ok(GraphName::DefaultGraph),
+        1 => {
+            if g_val.is_null() {
+                return Err("Graph name value is null".to_string());
+            }
+            let g_str = unsafe { CStr::from_ptr(g_val) }
+                .to_str()
+                .map_err(|e| e.to_string())?
+                .to_string();
+            NamedNode::new(g_str)
+                .map(GraphName::NamedNode)
+                .map_err(|e| e.to_string())
+        }
+        _ => Err(format!("Unsupported graph name type: {}", g_type)),
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_insert(
     store: *mut Store,
-    s_uri: *const c_char,
-    p_uri: *const c_char,
-    o_uri: *const c_char,
+    s_type: i32,
+    s_val: *const c_char,
+    p_val: *const c_char,
+    o_type: i32,
+    o_val: *const c_char,
+    o_lang: *const c_char,
+    o_datatype: *const c_char,
+    g_type: i32,
+    g_val: *const c_char,
 ) -> i32 {
-    if store.is_null() || s_uri.is_null() || p_uri.is_null() || o_uri.is_null() {
+    if store.is_null() {
         return -4;
     }
     let store = unsafe { &*store };
-    
-    let s_str = match unsafe { CStr::from_ptr(s_uri) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return -5,
-    };
-    let p_str = match unsafe { CStr::from_ptr(p_uri) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return -6,
-    };
-    let o_str = match unsafe { CStr::from_ptr(o_uri) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return -7,
-    };
 
-    let s = match NamedNode::new(s_str.to_string()) {
-        Ok(n) => NamedOrBlankNode::NamedNode(n),
+    let s = match unsafe { build_subject(s_type, s_val) } {
+        Ok(val) => val,
         Err(_) => return -1,
     };
-    let p = match NamedNode::new(p_str.to_string()) {
-        Ok(n) => n,
+    let p = match unsafe { build_predicate(p_val) } {
+        Ok(val) => val,
         Err(_) => return -2,
     };
-    let o = match NamedNode::new(o_str.to_string()) {
-        Ok(n) => Term::NamedNode(n),
-        Err(_) => Term::Literal(Literal::new_simple_literal(o_str.to_string())),
+    let o = match unsafe { build_object(o_type, o_val, o_lang, o_datatype) } {
+        Ok(val) => val,
+        Err(_) => return -3,
+    };
+    let g = match unsafe { build_graph_name(g_type, g_val) } {
+        Ok(val) => val,
+        Err(_) => return -5,
     };
 
-    let quad = Quad::new(s, p, o, GraphName::DefaultGraph);
+    let quad = Quad::new(s, p, o, g);
     if store.insert(quad).is_ok() {
         0
     } else {
-        -3
+        -6
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_contains(
     store: *mut Store,
-    s_uri: *const c_char,
-    p_uri: *const c_char,
-    o_uri: *const c_char,
+    s_type: i32,
+    s_val: *const c_char,
+    p_val: *const c_char,
+    o_type: i32,
+    o_val: *const c_char,
+    o_lang: *const c_char,
+    o_datatype: *const c_char,
+    g_type: i32,
+    g_val: *const c_char,
 ) -> i32 {
-    if store.is_null() || s_uri.is_null() || p_uri.is_null() || o_uri.is_null() {
+    if store.is_null() {
         return 0;
     }
     let store = unsafe { &*store };
 
-    let s_str = match unsafe { CStr::from_ptr(s_uri) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return 0,
-    };
-    let p_str = match unsafe { CStr::from_ptr(p_uri) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return 0,
-    };
-    let o_str = match unsafe { CStr::from_ptr(o_uri) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return 0,
-    };
-
-    let s = match NamedNode::new(s_str.to_string()) {
-        Ok(n) => Some(NamedOrBlankNode::NamedNode(n)),
-        Err(_) => return 0,
-    };
-    let p = match NamedNode::new(p_str.to_string()) {
-        Ok(n) => Some(n),
-        Err(_) => return 0,
-    };
-    let o = match NamedNode::new(o_str.to_string()) {
-        Ok(n) => Some(Term::NamedNode(n)),
-        Err(_) => Some(Term::Literal(Literal::new_simple_literal(o_str.to_string()))),
-    };
+    let s = unsafe { build_subject(s_type, s_val) }.ok();
+    let p = unsafe { build_predicate(p_val) }.ok();
+    let o = unsafe { build_object(o_type, o_val, o_lang, o_datatype) }.ok();
+    let g = unsafe { build_graph_name(g_type, g_val) }.ok();
 
     let has_match = store
         .quads_for_pattern(
-            s.as_ref().map(|x| x.into()),
-            p.as_ref().map(|x| x.into()),
-            o.as_ref().map(|x| x.into()),
-            None,
+            s.as_ref(),
+            p.as_ref(),
+            o.as_ref(),
+            g.as_ref(),
         )
         .next()
         .is_some();
@@ -133,46 +215,43 @@ pub unsafe extern "C" fn oxigraph_store_len(store: *mut Store) -> u64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn oxigraph_store_remove(
     store: *mut Store,
-    s_uri: *const c_char,
-    p_uri: *const c_char,
-    o_uri: *const c_char,
+    s_type: i32,
+    s_val: *const c_char,
+    p_val: *const c_char,
+    o_type: i32,
+    o_val: *const c_char,
+    o_lang: *const c_char,
+    o_datatype: *const c_char,
+    g_type: i32,
+    g_val: *const c_char,
 ) -> i32 {
-    if store.is_null() || s_uri.is_null() || p_uri.is_null() || o_uri.is_null() {
+    if store.is_null() {
         return -4;
     }
     let store = unsafe { &*store };
-    
-    let s_str = match unsafe { CStr::from_ptr(s_uri) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return -5,
-    };
-    let p_str = match unsafe { CStr::from_ptr(p_uri) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return -6,
-    };
-    let o_str = match unsafe { CStr::from_ptr(o_uri) }.to_str() {
-        Ok(s) => s,
-        Err(_) => return -7,
-    };
 
-    let s = match NamedNode::new(s_str.to_string()) {
-        Ok(n) => NamedOrBlankNode::NamedNode(n),
+    let s = match unsafe { build_subject(s_type, s_val) } {
+        Ok(val) => val,
         Err(_) => return -1,
     };
-    let p = match NamedNode::new(p_str.to_string()) {
-        Ok(n) => n,
+    let p = match unsafe { build_predicate(p_val) } {
+        Ok(val) => val,
         Err(_) => return -2,
     };
-    let o = match NamedNode::new(o_str.to_string()) {
-        Ok(n) => Term::NamedNode(n),
-        Err(_) => Term::Literal(Literal::new_simple_literal(o_str.to_string())),
+    let o = match unsafe { build_object(o_type, o_val, o_lang, o_datatype) } {
+        Ok(val) => val,
+        Err(_) => return -3,
+    };
+    let g = match unsafe { build_graph_name(g_type, g_val) } {
+        Ok(val) => val,
+        Err(_) => return -5,
     };
 
-    let quad = Quad::new(s, p, o, GraphName::DefaultGraph);
+    let quad = Quad::new(s, p, o, g);
     if store.remove(&quad).is_ok() {
         0
     } else {
-        -3
+        -6
     }
 }
 

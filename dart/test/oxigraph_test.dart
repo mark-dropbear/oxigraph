@@ -19,10 +19,10 @@ void main() {
       expect(store.length, 0);
     });
 
-    test('insert and contains triple', () {
-      const s = 'http://example.com/s';
-      const p = 'http://example.com/p';
-      const o = 'http://example.com/o';
+    test('insert and contains triple with NamedNode', () {
+      final s = const NamedNode('http://example.com/s');
+      final p = const NamedNode('http://example.com/p');
+      final o = const NamedNode('http://example.com/o');
 
       expect(store.contains(s, p, o), isFalse);
 
@@ -31,20 +31,28 @@ void main() {
       expect(store.contains(s, p, o), isTrue);
     });
 
-    test('insert with literal object', () {
-      const s = 'http://example.com/s';
-      const p = 'http://example.com/p';
-      const oLiteral = 'Hello World from Dart!';
+    test('insert with literal object (simple, language, and datatype)', () {
+      final s = const NamedNode('http://example.com/s');
+      final p = const NamedNode('http://example.com/p');
+      final oSimple = const Literal('Hello World from Dart!');
+      final oLang = const Literal('Bonjour', language: 'fr');
+      final oTyped = const Literal('42',
+          datatype: NamedNode('http://www.w3.org/2001/XMLSchema#integer'));
 
-      store.insert(s, p, oLiteral);
-      expect(store.length, 1);
-      expect(store.contains(s, p, oLiteral), isTrue);
+      store.insert(s, p, oSimple);
+      store.insert(s, p, oLang);
+      store.insert(s, p, oTyped);
+
+      expect(store.length, 3);
+      expect(store.contains(s, p, oSimple), isTrue);
+      expect(store.contains(s, p, oLang), isTrue);
+      expect(store.contains(s, p, oTyped), isTrue);
     });
 
     test('insert, contain, and delete triple', () {
-      const s = 'http://example.com/s';
-      const p = 'http://example.com/p';
-      const o = 'http://example.com/o';
+      final s = const NamedNode('http://example.com/s');
+      final p = const NamedNode('http://example.com/p');
+      final o = const NamedNode('http://example.com/o');
 
       store.insert(s, p, o);
       expect(store.length, 1);
@@ -57,33 +65,88 @@ void main() {
 
     test('reject invalid URI for subject/predicate', () {
       expect(
-        () => store.insert('invalid-uri', 'http://example.com/p', 'http://example.com/o'),
+        () => store.insert(
+          const NamedNode('invalid-uri'),
+          const NamedNode('http://example.com/p'),
+          const NamedNode('http://example.com/o'),
+        ),
         throwsArgumentError,
       );
+    });
+
+    test('reject Literal as subject', () {
+      expect(
+        () => store.insert(
+          const Literal('invalid-subject'),
+          const NamedNode('http://example.com/p'),
+          const NamedNode('http://example.com/o'),
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('insert and contains in named graph', () {
+      final s = const NamedNode('http://example.com/s');
+      final p = const NamedNode('http://example.com/p');
+      final o = const NamedNode('http://example.com/o');
+      final g = const NamedGraph(NamedNode('http://example.com/g'));
+
+      expect(store.contains(s, p, o, g), isFalse);
+      store.insert(s, p, o, g);
+      expect(store.length, 1);
+      expect(store.contains(s, p, o, g), isTrue);
+      // It should not be in the default graph
+      expect(store.contains(s, p, o), isFalse);
+    });
+
+    test('quad wrappers add, delete, containsQuad', () {
+      final q1 = const Quad(
+        NamedNode('http://example.com/s'),
+        NamedNode('http://example.com/p'),
+        NamedNode('http://example.com/o'),
+      );
+      final q2 = const Quad(
+        NamedNode('http://example.com/s'),
+        NamedNode('http://example.com/p'),
+        BlankNode('b1'),
+        NamedGraph(NamedNode('http://example.com/g')),
+      );
+
+      expect(store.containsQuad(q1), isFalse);
+      expect(store.containsQuad(q2), isFalse);
+
+      store.add(q1);
+      store.add(q2);
+      expect(store.length, 2);
+      expect(store.containsQuad(q1), isTrue);
+      expect(store.containsQuad(q2), isTrue);
+
+      store.delete(q1);
+      expect(store.length, 1);
+      expect(store.containsQuad(q1), isFalse);
+      expect(store.containsQuad(q2), isTrue);
     });
 
     test('on-disk persistence holds data across store instances with LocalFileSystem', () {
       final fs = const LocalFileSystem();
       final tempDir = fs.systemTempDirectory.createTempSync('oxigraph_test_');
       try {
-        // Open store using LocalFileSystem Directory object, write, and close
         final writeStore = Store(tempDir);
         writeStore.insert(
-          'http://example.com/s',
-          'http://example.com/p',
-          'http://example.com/o',
+          const NamedNode('http://example.com/s'),
+          const NamedNode('http://example.com/p'),
+          const NamedNode('http://example.com/o'),
         );
         expect(writeStore.length, 1);
         writeStore.close();
 
-        // Re-open store from same Directory object
         final readStore = Store(tempDir);
         expect(readStore.length, 1);
         expect(
           readStore.contains(
-            'http://example.com/s',
-            'http://example.com/p',
-            'http://example.com/o',
+            const NamedNode('http://example.com/s'),
+            const NamedNode('http://example.com/p'),
+            const NamedNode('http://example.com/o'),
           ),
           isTrue,
         );
@@ -97,19 +160,18 @@ void main() {
       final fs = MemoryFileSystem();
       final tempDir = fs.directory('/virtual/db');
 
-      // Since it's MemoryFileSystem, this resolves to an in-memory Store under the hood.
       final store1 = Store(tempDir);
       store1.insert(
-        'http://example.com/s',
-        'http://example.com/p',
-        'http://example.com/o',
+        const NamedNode('http://example.com/s'),
+        const NamedNode('http://example.com/p'),
+        const NamedNode('http://example.com/o'),
       );
       expect(store1.length, 1);
       expect(
         store1.contains(
-          'http://example.com/s',
-          'http://example.com/p',
-          'http://example.com/o',
+          const NamedNode('http://example.com/s'),
+          const NamedNode('http://example.com/p'),
+          const NamedNode('http://example.com/o'),
         ),
         isTrue,
       );
@@ -117,8 +179,8 @@ void main() {
     });
 
     test('SPARQL SELECT query retrieves solutions', () {
-      store.insert('http://example.com/s1', 'http://example.com/p1', 'http://example.com/o1');
-      store.insert('http://example.com/s2', 'http://example.com/p2', 'http://example.com/o2');
+      store.insert(const NamedNode('http://example.com/s1'), const NamedNode('http://example.com/p1'), const NamedNode('http://example.com/o1'));
+      store.insert(const NamedNode('http://example.com/s2'), const NamedNode('http://example.com/p2'), const NamedNode('http://example.com/o2'));
 
       final qResult = store.query('SELECT ?s WHERE { ?s <http://example.com/p1> ?o }');
       expect(qResult['type'], 'solutions');
@@ -127,7 +189,7 @@ void main() {
     });
 
     test('SPARQL ASK query returns boolean', () {
-      store.insert('http://example.com/s1', 'http://example.com/p1', 'http://example.com/o1');
+      store.insert(const NamedNode('http://example.com/s1'), const NamedNode('http://example.com/p1'), const NamedNode('http://example.com/o1'));
 
       final askTrue = store.query('ASK { ?s <http://example.com/p1> ?o }');
       expect(askTrue['type'], 'boolean');
@@ -139,7 +201,7 @@ void main() {
     });
 
     test('SPARQL CONSTRUCT query returns graph', () {
-      store.insert('http://example.com/s1', 'http://example.com/p1', 'http://example.com/o1');
+      store.insert(const NamedNode('http://example.com/s1'), const NamedNode('http://example.com/p1'), const NamedNode('http://example.com/o1'));
 
       final constructResult = store.query('CONSTRUCT WHERE { ?s ?p ?o }');
       expect(constructResult['type'], 'graph');
@@ -156,17 +218,15 @@ void main() {
     test('SPARQL UPDATE inserts and deletes data', () {
       expect(store.length, 0);
 
-      // Perform SPARQL Update to insert a triple
       store.update(
         'INSERT DATA { <http://example.com/s1> <http://example.com/p1> <http://example.com/o1> }',
       );
       expect(store.length, 1);
       expect(
-        store.contains('http://example.com/s1', 'http://example.com/p1', 'http://example.com/o1'),
+        store.contains(const NamedNode('http://example.com/s1'), const NamedNode('http://example.com/p1'), const NamedNode('http://example.com/o1')),
         isTrue,
       );
 
-      // Perform SPARQL Update to delete a triple
       store.update(
         'DELETE WHERE { <http://example.com/s1> ?p ?o }',
       );
@@ -184,41 +244,37 @@ void main() {
       final fs = const LocalFileSystem();
       final tempDir = fs.systemTempDirectory.createTempSync('oxigraph_readonly_test_');
       try {
-        // 1. Create a store, write data, and close it
         final initStore = Store(tempDir);
         initStore.insert(
-          'http://example.com/s',
-          'http://example.com/p',
-          'http://example.com/o',
+          const NamedNode('http://example.com/s'),
+          const NamedNode('http://example.com/p'),
+          const NamedNode('http://example.com/o'),
         );
         expect(initStore.length, 1);
         initStore.close();
 
-        // 2. Open it in read-only mode
         final roStore = Store.readOnly(tempDir);
         expect(roStore.readOnly, isTrue);
         expect(roStore.length, 1);
         expect(
           roStore.contains(
-            'http://example.com/s',
-            'http://example.com/p',
-            'http://example.com/o',
+            const NamedNode('http://example.com/s'),
+            const NamedNode('http://example.com/p'),
+            const NamedNode('http://example.com/o'),
           ),
           isTrue,
         );
 
-        // 3. Verify that querying works
         final selectRes = roStore.query('SELECT ?s WHERE { ?s ?p ?o }');
         expect(selectRes['type'], 'solutions');
         expect(selectRes['result'], contains('http://example.com/s'));
 
-        // 4. Verify that mutating throws StateError
         expect(
-          () => roStore.insert('http://example.com/s2', 'http://example.com/p2', 'http://example.com/o2'),
+          () => roStore.insert(const NamedNode('http://example.com/s2'), const NamedNode('http://example.com/p2'), const NamedNode('http://example.com/o2')),
           throwsStateError,
         );
         expect(
-          () => roStore.remove('http://example.com/s', 'http://example.com/p', 'http://example.com/o'),
+          () => roStore.remove(const NamedNode('http://example.com/s'), const NamedNode('http://example.com/p'), const NamedNode('http://example.com/o')),
           throwsStateError,
         );
         expect(
@@ -233,7 +289,6 @@ void main() {
     });
 
     test('Read-only store constructor validation', () {
-      // Trying to open read-only on virtual filesystem throws ArgumentError
       final memFs = MemoryFileSystem();
       final tempDir = memFs.directory('/db');
       expect(
@@ -249,7 +304,7 @@ void main() {
       store.loadString(turtleData, format: RdfFormat.turtle, baseUri: 'http://example.com/');
       expect(store.length, 1);
       expect(
-        store.contains('http://example.com/s', 'http://example.com/p', 'http://example.com/o'),
+        store.contains(const NamedNode('http://example.com/s'), const NamedNode('http://example.com/p'), const NamedNode('http://example.com/o')),
         isTrue,
       );
 
@@ -275,11 +330,11 @@ void main() {
         store.loadFile(tempFile.path, format: RdfFormat.nTriples);
         expect(store.length, 2);
         expect(
-          store.contains('http://example.com/s1', 'http://example.com/p1', 'http://example.com/o1'),
+          store.contains(const NamedNode('http://example.com/s1'), const NamedNode('http://example.com/p1'), const NamedNode('http://example.com/o1')),
           isTrue,
         );
         expect(
-          store.contains('http://example.com/s2', 'http://example.com/p2', 'http://example.com/o2'),
+          store.contains(const NamedNode('http://example.com/s2'), const NamedNode('http://example.com/p2'), const NamedNode('http://example.com/o2')),
           isTrue,
         );
       } finally {
